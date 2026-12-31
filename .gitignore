@@ -22,6 +22,12 @@ next-env.d.ts
 # Coaching fieldbook render checks
 /tmp/pdfs/
 
+# Standalone serve exports and local rendering evidence
+/output/serve/
+/tmp/serve-tests/
+/tmp/serve-encoder/
+/tmp/serve-review/
+
 # env & IDE
 .env
 .env.local

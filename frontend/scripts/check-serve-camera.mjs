@@ -1,0 +1,124 @@
+import { load, root } from "./load-tennis-source.mjs";
+import assert from "node:assert/strict";
+const { stages } = load(root + "src/serve-screen/assessment");
+const { createScene, recommended, sample, ballAt, contact } = load(root + "src/serve-screen/scene");
+// Capture the 2D annotations in the real fallback renderer without a GPU.
+const marks = [],
+  labels = [];
+const ctx = new Proxy(
+  {
+    arc: (x, y, r) => marks.push({ x, y, r }),
+    roundRect: (x, y, w, h) => labels.push({ x, y, w, h }),
+    measureText: (t) => ({ width: 13 * t.length }),
+  },
+  { get: (o, k) => o[k] ?? (() => {}) },
+);
+const surface = {
+  clientWidth: 364,
+  clientHeight: 354,
+  getContext: (kind) => (kind === "2d" ? ctx : undefined),
+  toDataURL: () => "",
+};
+globalThis.document = { createElement: () => surface };
+globalThis.window = { devicePixelRatio: 2 };
+const scene = await createScene(surface, surface);
+let checked = 0,
+  labelsOff = 0,
+  centerError = 0;
+const clips = new Set(),
+  covered = new Set(),
+  headBlocked = new Set(),
+  racketBlocked = new Set();
+const near = (p, b, m = 0) => p.x >= b.x - m && p.x <= b.x + b.w + m && p.y >= b.y - m && p.y <= b.y + b.h + m;
+for (const [w, h, mobile] of [
+  [299, 310, true],
+  [350, 340, true],
+  [365, 354, true],
+  [402, 385, true],
+  [432, 412, false],
+  [500, 420, false],
+  [835, 470, false],
+]) {
+  const controls =
+    w <= 585
+      ? { x: 0, y: -43, w, h: 38 }
+      : mobile
+        ? { x: w - 170, y: 10, w: 160, h: 35 }
+        : { x: w - 228, y: 18, w: 208, h: 38 };
+  surface.clientWidth = w;
+  surface.clientHeight = h;
+  for (let s = 0; s < 8; s++) {
+    const stage = stages[s];
+    for (let k = 0; k < stage.checks.length; k++) {
+      const item = stage.checks[k];
+      for (const yaw of [recommended[s], Math.PI, Math.PI / 2, 0]) {
+        let before;
+        for (const left of [false, true]) {
+          marks.length = 0;
+          labels.length = 0;
+          const view = {
+            time: stage.time,
+            left,
+            label: item.label,
+            target: item.target,
+            trace: true,
+            playing: false,
+            yaw,
+            pitch: 0.115,
+          };
+          scene.draw(view);
+          const { joints: j, tip, racket } = sample(stage.time);
+          const proj = (p) => {
+            const [x,y] = scene.project(p);
+            return { x, y };
+          };
+          const key = [w, left ? "L" : "R", s + 1, k + 1, yaw === recommended[s] ? "default" : yaw].join("/");
+          if (!labels.length) {
+            clips.add(key + " / no pin");
+            continue;
+          }
+          const pin = marks.at(-1),
+            label = labels[0];
+          if (left)
+            centerError = Math.max(centerError, Math.abs(before.x + pin.x - w), Math.abs(before.y - pin.y));
+          before = pin;
+          if (label.x < 0 || label.x + label.w > w || label.y < 0 || label.y + label.h > h) labelsOff++;
+          const isDefault = yaw === recommended[s];
+          if (isDefault) {
+            const head = proj(j[3].clone().lerp(j[2], -0.85));
+            if (near(head, label, 6)) headBlocked.add(key);
+            if (near(proj(racket), label, 5)) racketBlocked.add(key);
+            for (const [name, p] of [
+              ["head", head],
+              ["wrist", proj(j[9])],
+              ["tip", proj(tip)],
+              ["racket", proj(racket)],
+              ...(view.time <= contact ? [["ball", proj(ballAt(view.time))]] : []),
+            ]) {
+              if (p.x < 0 || p.x > w || p.y < 0 || p.y > h) clips.add([w, s + 1, name].join("-"));
+              if (near(p, controls, 1)) covered.add([w, left, s + 1, name].join("-"));
+            }
+          }
+          checked++;
+        }
+      }
+    }
+  }
+}
+console.log({
+  checked,
+  labelsOff,
+  centerError,
+  clips: [...clips].slice(0, 20),
+  covered: [...covered],
+  heads: [...headBlocked],
+  rackets: [...racketBlocked],
+});
+assert(
+  centerError < 1e-6 &&
+    labelsOff === 0 &&
+    covered.size === 0 &&
+    clips.size === 0 &&
+    headBlocked.size === 0 &&
+    racketBlocked.size === 0,
+);

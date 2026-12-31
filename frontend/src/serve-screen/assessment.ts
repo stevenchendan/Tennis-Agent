@@ -1,6 +1,7 @@
 // One observation per row of the public KI Serve Checklist. Labels and cues are
 // written for students. The landmarks and times are editorial, specific to our clip.
 export const grades = ["需关注", "良好", "优秀"] as const;
+export const looks = ["湖畔手绘", "暮空动画", "夜场漫画"] as const;
 export type Grade = (typeof grades)[number];
 export const colors = ["#ff947c", "#68c9ff", "#c5f76b"];
 export type Target = number | "racket" | "ball";
@@ -109,6 +110,8 @@ export const items = stages.flatMap((stage, s) =>
 );
 
 export type Report = {
+  look: number;
+  reflections: boolean;
   name: string;
   date: string;
   left: boolean;
@@ -118,6 +121,8 @@ export type Report = {
 export function blank(): Report {
   const now = new Date();
   return {
+    look: 0,
+    reflections: true,
     name: "",
     date: new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
     left: false,
@@ -145,7 +150,16 @@ export function parseReport(raw: string): Report {
     if (!grade || !items.some((it) => it.id === key)) throw new Error("Invalid grade");
     marks[key] = grade;
   }
-  return { name: data.name.slice(0, 20), date: data.date, left: data.left, note: data.note.slice(0, 180), marks };
+  const look = Number.isInteger(data.look) && looks[data.look] ? data.look : 0;
+  return {
+    name: data.name.slice(0, 20),
+    date: data.date,
+    left: data.left,
+    note: data.note.slice(0, 180),
+    marks,
+    look,
+    reflections: data.reflections !== false,
+  };
 }
 
 export function summary(report: Report, stage?: number) {

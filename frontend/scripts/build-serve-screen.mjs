@@ -19,6 +19,7 @@ const result = await build({
   define: {
     ATHLETE_GLB: model("match-athlete"),
     RACKET_GLB: model("match-racket"),
+    SKY_ATLAS: JSON.stringify("data:image/webp;base64," + fs.readFileSync(path.join(dir, "skies.webp"), "base64")),
     "process.env.NODE_ENV": '"production"',
   },
   plugins: [

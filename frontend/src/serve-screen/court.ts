@@ -73,14 +73,14 @@ function wall(c: Paint) {
   }
 }
 
-function surface(c: Paint) {
+function surface(c: Paint, look: number) {
   // Half court, with the baseline 8.1 metres from the back wall.
-  c.fillStyle = "#155c79";
+  c.fillStyle = ["#278781", "#343361", "#103359"][look];
   c.fillRect(0, 0, 1024, 1024);
   c.save();
   c.scale(1024 / 21.6, 1024 / 20);
   c.translate(10.8, 0);
-  c.fillStyle = "#256ab0";
+  c.fillStyle = ["#237aa5", "#45518a", "#20599b"][look];
   c.fillRect(-5.485, 0, 10.97, 11.885);
   c.strokeStyle = "#def2fb";
   c.lineWidth = 0.05;
@@ -96,9 +96,9 @@ function surface(c: Paint) {
   c.stroke();
   c.restore();
   const wash = c.createRadialGradient(512, 570, 60, 512, 570, 545);
-  wash.addColorStop(0, "#65c7e423");
+  wash.addColorStop(0, ["#b6ffe638", "#f687cd30", "#65c7e423"][look]);
   wash.addColorStop(0.48, "#0b2d5d32");
-  wash.addColorStop(1, "#04162cb8");
+  wash.addColorStop(1, look === 0 ? "#0d3a5566" : "#04162cb8");
   c.fillStyle = wash;
   c.fillRect(0, 0, 1024, 1024);
   // Broad pools of window light, kept clear of the contact area.
@@ -121,7 +121,20 @@ function surface(c: Paint) {
   c.putImageData(image, 0, 0);
 }
 
-export function court() {
+function railing(c: Paint) {
+  c.fillStyle = "#10243a66";
+  for (let i = 0; i < 1024; i += 12) c.fillRect(i, 0, 1, 256);
+  for (let i = 0; i < 256; i += 12) c.fillRect(0, i, 1024, 1);
+  c.fillStyle = "#122d42";
+  for (let i = 0; i < 1024; i += 256) c.fillRect(i, 0, 6, 256);
+  c.fillRect(0, 0, 1024, 6);
+  c.fillRect(0, 194, 1024, 62);
+  c.fillStyle = "#75aeb1";
+  c.fillRect(0, 194, 1024, 3);
+  c.fillRect(0, 0, 1024, 2);
+}
+
+export function court(panorama: T.Object3D) {
   const club = new T.Group();
   club.position.set(-1.5, 0, -11.975);
   function plane(w: number, h: number, material: T.Material, x: number, y: number, z: number) {
@@ -130,7 +143,8 @@ export function court() {
     club.add(mesh);
     return mesh;
   }
-  const floor = new T.MeshBasicMaterial({ map: texture(1024, 1024, surface) });
+  const floors = [0, 1, 2].map((i) => texture(1024, 1024, (c) => surface(c, i)));
+  const floor = new T.MeshBasicMaterial({ map: floors[0] });
   const panels = texture(1024, 768, wall);
   panels.wrapS = T.RepeatWrapping;
   panels.repeat.x = 2;
@@ -138,12 +152,26 @@ export function court() {
   const long = panels.clone();
   long.repeat.x = 4;
   const sides = new T.MeshBasicMaterial({ map: long });
+  const rail = texture(1024, 256, railing);
+  rail.wrapS = T.RepeatWrapping;
+  rail.repeat.x = 2;
+  const fence = new T.MeshBasicMaterial({ map: rail, transparent: true });
+  const walls: T.Mesh[] = [],
+    rails: T.Mesh[] = [];
   for (const side of [-1, 1]) {
     const half = plane(21.6, 20, floor, 0, 0, 10 * side);
     half.rotation.x = -Math.PI / 2;
     if (side === -1) half.rotateZ(Math.PI);
-    plane(21.6, 8, ends, 0, 4, 20 * side).rotation.y = side === 1 ? Math.PI : 0;
-    plane(40, 8, sides, side * 10.8, 4, 0).rotation.y = (-side * Math.PI) / 2;
+    for (const [set, height, endMat, sideMat] of [
+      [walls, 8, ends, sides],
+      [rails, 1.38, fence, fence],
+    ] as const) {
+      const end = plane(21.6, height, endMat, 0, height / 2, 20 * side);
+      end.rotation.y = side === 1 ? Math.PI : 0;
+      const edge = plane(40, height, sideMat, side * 10.8, height / 2, 0);
+      edge.rotation.y = (-side * Math.PI) / 2;
+      set.push(end, edge);
+    }
     const post = new T.Mesh(
       new T.CylinderGeometry(0.044, 0.044, 1.1),
       new T.MeshBasicMaterial({ color: "#112235" }),
@@ -173,13 +201,22 @@ export function court() {
   // Reuse the court across a fixed-camera replay. Net and walls are beyond
   // the entire visible ball flight. Keep the shadow receiver with the rig.
   const background = new T.Scene();
-  background.add(club);
+  background.add(club, panorama);
   background.background = new T.Color("#102644");
   background.fog = new T.Fog("#102644", 8, 42);
   const plate = new T.WebGLRenderTarget(1, 1, { colorSpace: T.SRGBColorSpace });
   const projection = new T.Matrix4();
   const transform = new T.Matrix4();
-  function backdrop(renderer: T.WebGLRenderer, camera: T.Camera, w: number, h: number) {
+  let style = -1;
+  function backdrop(renderer: T.WebGLRenderer, camera: T.Camera, w: number, h: number, look: number) {
+    if (look !== style) {
+      walls.forEach((m) => (m.visible = look === 2));
+      rails.forEach((m) => (m.visible = look !== 2));
+      floor.map = floors[look];
+      background.fog!.color.set(["#b6e1f1", "#ffa89d", "#102644"][look]);
+      style = look;
+      projection.identity();
+    }
     const scale = Math.min(1, Math.sqrt(1350000 / (w * h)));
     w = Math.round(w * scale);
     h = Math.round(h * scale);

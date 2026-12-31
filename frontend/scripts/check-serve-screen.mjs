@@ -58,7 +58,7 @@ try {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const open = async (file) => {
     await page.goto(pathToFileURL(file).href);
-    await page.getByText("动作示范", { exact: true }).waitFor({ timeout: 15000 });
+    await page.locator(".looks").waitFor({ timeout: 15000 });
   };
   const download = async (element, file) => {
     const pending = page.waitForEvent("download");
@@ -68,7 +68,36 @@ try {
   const snap = async (name) => page.screenshot({ path: path.join(cache, name + ".png"), fullPage: true });
   await open(path.join(root, "public/serve-screen.html"));
   await snap("coach");
+  await button("定位转体幅度").click();
+  assert.equal(await button("转体幅度").getAttribute("aria-pressed"), "true");
+  await button("当前项评为需关注").click();
+  assert.equal(await button("转体幅度 · 需关注").getAttribute("aria-pressed"), "true");
+  await button("击球高度 · 良好").click();
+  assert.equal(await button("当前项评为良好").getAttribute("aria-pressed"), "true");
+  await button("31 项总表").click();
+  assert.equal(await page.locator(".allRows .entry").count(), 31);
+  await button("抛球方向 · 优秀").click();
+  assert.equal(await page.locator(".rating h2").innerText(), stages[1].name);
+  await button("当前项评为优秀").click();
+  await button("转体幅度 · 需关注").click();
+  await button("击球高度 · 良好").click();
+  await button("仅看本阶段").click();
+  assert.equal(await page.locator(".sequenceHead b").innerText(), "0");
   const screen = page.locator(".viewport canvas").first();
+  for (const look of ["暮空动画", "夜场漫画", "湖畔手绘"]) {
+    await button(look).click();
+    assert.equal(await button(look).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByLabel("发球时间").inputValue(), "1.26");
+  }
+  await button("评分点").click();
+  await page.locator(".pin").first().waitFor({ state: "detached" });
+  assert.equal(await page.locator(".pin").count(), 0);
+  const on = await screen.screenshot();
+  await button("光追反射").click();
+  assert(!on.equals(await screen.screenshot()));
+  await button("光追反射").click();
+  await button("评分点").click();
+  await page.locator(".pin").first().waitFor();
   if (gpu) {
     const capabilities = await screen.evaluate((canvas) => {
       const gl = canvas.getContext("webgl2");
@@ -157,8 +186,10 @@ try {
   assert.equal(await button("近景").getAttribute("aria-pressed"), "false");
   await page.keyboard.press("Backspace");
   await page.getByLabel("教练留言").fill(report.note);
+  await button("暮空动画").click();
   await page.reload();
-  await page.getByText("动作示范", { exact: true }).waitFor();
+  await page.locator(".looks").waitFor();
+  assert.equal(await button("暮空动画").getAttribute("aria-pressed"), "true");
   assert.equal(await marks.getAttribute("aria-pressed"), "true");
   await button("发给学生").click();
   await download(button("下载学员版 HTML"), path.join(cache, "student.html"));
@@ -175,6 +206,8 @@ try {
   await button("查看报告").click();
   await page.locator(".poster").waitFor();
   await open(path.join(cache, "student.html"));
+  assert.equal(await button("暮空动画").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator(".direct [role=group]").count(), 0);
   assert.equal(await page.locator(".note").innerText(), report.note);
   assert.equal(await page.locator(".grade,textarea").count(), 0);
   assert.equal(await page.getByLabel("持拍手").inputValue(), "left");

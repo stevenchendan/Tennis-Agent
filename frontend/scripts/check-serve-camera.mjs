@@ -1,6 +1,6 @@
 import { load, root } from "./load-tennis-source.mjs";
 import assert from "node:assert/strict";
-const { stages } = load(root + "src/serve-screen/assessment");
+const { stages, colors, grades } = load(root + "src/serve-screen/assessment");
 const { createScene, recommended, sample, ballAt, contact } = load(root + "src/serve-screen/scene");
 // Capture the 2D annotations in the real fallback renderer without a GPU.
 const marks = [],
@@ -23,6 +23,7 @@ globalThis.document = { createElement: () => surface };
 globalThis.window = { devicePixelRatio: 2 };
 const scene = await createScene(surface, surface);
 let checked = 0,
+  markers = 0,
   labelsOff = 0,
   centerError = 0;
 const clips = new Set(),
@@ -52,9 +53,18 @@ for (const [w, h, mobile] of [
   for (const left of [false, true]) {
     for (let i = 0; i <= 170; i++) {
       const time = i / 100;
-      scene.draw({ time, left, label: "", target: 0, trace: false, playing: false, yaw: Math.PI / 2, pitch: 0.115 });
+      scene.draw({
+        time,
+        left,
+        label: "",
+        target: 0,
+        trace: false,
+        playing: false,
+        yaw: Math.PI / 2,
+        pitch: 0.115,
+      });
       const [x, y] = scene.project(sample(time).tip);
-      assert(Math.min(x, w-x, y, h-y) >= 6, `Racket clipped at ${time}s, ${w}×${h}, left=${left}`);
+      assert(Math.min(x, w - x, y, h - y) >= 6, `Racket clipped at ${time}s, ${w}×${h}, left=${left}`);
     }
   }
   for (let s = 0; s < 8; s++) {
@@ -76,10 +86,11 @@ for (const [w, h, mobile] of [
             yaw,
             pitch: 0.115,
           };
-          scene.draw(view);
+          const checks = stage.checks.map((item, i) => ({ target: item.target, grade: grades[i % 3] }));
+          const dots = scene.draw({ ...view, selected: k, checks });
           const { joints: j, tip, racket } = sample(stage.time);
           const proj = (p) => {
-            const [x,y] = scene.project(p);
+            const [x, y] = scene.project(p);
             return { x, y };
           };
           const key = [w, left ? "L" : "R", s + 1, k + 1, yaw === recommended[s] ? "default" : yaw].join("/");
@@ -87,8 +98,20 @@ for (const [w, h, mobile] of [
             clips.add(key + " / no pin");
             continue;
           }
-          const pin = marks.at(-1),
+          const pin = marks.find((p) => p.r === 13),
             label = labels[0];
+          assert.equal(dots.length, checks.length - 1, key);
+          for (const dot of dots) {
+            assert(dot.index !== k && dot.color === colors[dot.index % 3], key);
+            assert(
+              !dots.some(
+                (other) => other !== dot && Math.abs(other.x - dot.x) < 34 && Math.abs(other.y - dot.y) < 34,
+              ),
+              key,
+            );
+            assert(!near(dot, label, 12), key);
+            markers++;
+          }
           if (left)
             centerError = Math.max(centerError, Math.abs(before.x + pin.x - w), Math.abs(before.y - pin.y));
           before = pin;
@@ -129,6 +152,7 @@ for (const [w, h, mobile] of [
 }
 console.log({
   checked,
+  markers,
   labelsOff,
   centerError,
   clips: [...clips].slice(0, 20),

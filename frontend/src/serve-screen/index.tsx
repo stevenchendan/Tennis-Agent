@@ -5,6 +5,7 @@ import {
   colors,
   defaultItem,
   grades,
+  looks,
   items,
   parseReport,
   stageAt,
@@ -16,6 +17,7 @@ import {
 import { cameras, createScene, duration, recommended } from "./scene";
 import { serveDocument } from "./document";
 import { poster } from "./poster";
+import { gradeColor, type Marker } from "./markers";
 
 const paths = {
   play: "M6 4l13 8-13 8Z",
@@ -98,6 +100,11 @@ function ServeScreen() {
   const player = useRef<HTMLElement>(null);
   const [view, setView] = useState<{ yaw: number; pitch: number }>();
   const [scene, setScene] = useState<Scene>();
+  const [thumbs, setThumbs] = useState<string[]>([]);
+  const [pins, setPins] = useState<Marker[]>([]);
+  const [whole, setWhole] = useState(false);
+  const [markers, setMarkers] = useState(true);
+  const listBox = useRef<HTMLDivElement>(null);
   const [image, setImage] = useState("");
   const [failed, setFailed] = useState(false);
   const [dialog, setDialog] = useState<"new" | "share">();
@@ -112,6 +119,8 @@ function ServeScreen() {
     pitch = view?.pitch ?? 0.115;
   const list = items.filter((item) => item.s === s);
   const current = list[check] ?? list[0];
+  const chosen = report.marks[current.id];
+  const tint = gradeColor(chosen) ?? "#c5f76b";
   const all = summary(report),
     here = summary(report, s);
   const update = (fields: Partial<Report>) => setReport({ ...report, ...fields });
@@ -155,20 +164,54 @@ function ServeScreen() {
   const latestDraw = useRef<() => void>(null);
   useEffect(() => {
     if (!scene) return;
-    latestDraw.current = () =>
-      scene.draw({
+    setThumbs(scene.imagesFor(report.look));
+  }, [scene, report.look]);
+  useEffect(() => {
+    if (!scene) return;
+    latestDraw.current = () => {
+      const dots = scene.draw({
         yaw,
         pitch,
         time,
         target: current.target,
-        label: current.label,
+        label: markers ? current.label : "",
         left: report.left,
         trace,
         playing,
         close,
+        look: report.look,
+        reflections: report.reflections,
+        checks: items
+          .filter((it) => it.s === current.s)
+          .map((it) => ({ target: it.target, grade: report.marks[it.id] })),
+        selected: current.i,
       });
+      setPins((prev) => (dots?.length ? dots : prev.length ? [] : prev));
+    };
     latestDraw.current();
-  }, [scene, time, yaw, pitch, current, report.left, trace, playing, close]);
+  }, [
+    scene,
+    time,
+    yaw,
+    pitch,
+    current,
+    report.left,
+    trace,
+    playing,
+    close,
+    report.look,
+    report.reflections,
+    report.marks,
+    markers,
+  ]);
+  useEffect(() => {
+    const box = listBox.current,
+      row = box?.querySelector<HTMLElement>(".entry.active");
+    if (!whole || !box || !row || playing) return;
+    const y = row.offsetTop - box.offsetTop;
+    if (y < box.scrollTop || y + row.offsetHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = y - box.clientHeight * 0.42;
+  }, [whole, current, playing]);
   useEffect(() => {
     const surface = canvas.current!;
     let width = surface.clientWidth,
@@ -230,7 +273,7 @@ function ServeScreen() {
     if (dialog !== "share" || !scene) return;
     let active = true;
     let url = "";
-    poster(report, scene.thumbnails)
+    poster(report, scene.imagesFor(report.look))
       .then((blob) => {
         if (active) {
           url = URL.createObjectURL(blob);
@@ -246,6 +289,7 @@ function ServeScreen() {
 
   function jump(index: number, i = defaultItem(index)) {
     play(false);
+    setMarkers(true);
     setResume(false);
     setTime(stages[index].time);
     setCheck(i);
@@ -269,7 +313,7 @@ function ServeScreen() {
   }
   function rate(item: typeof current, grade: Grade) {
     if (student) return;
-    jump(s, item.i);
+    jump(item.s, item.i);
     const marks = { ...report.marks };
     if (grade === marks[item.id]) delete marks[item.id];
     else marks[item.id] = grade;
@@ -370,6 +414,25 @@ function ServeScreen() {
         </div>
         <div className="layout">
           <section ref={player} className="player panel" aria-label="3D 发球回放">
+            {scene && !scene.fallback && (
+              <div className="looks">
+                {looks.map((look, id) => (
+                  <button key={look} aria-pressed={report.look === id} onClick={() => update({ look: id })}>
+                    <i />
+                    {look}
+                  </button>
+                ))}
+                <button
+                  className="light"
+                  aria-pressed={report.reflections}
+                  title="地面光线追踪反射"
+                  onClick={() => update({ reflections: !report.reflections })}
+                >
+                  光追反射
+                  <i />
+                </button>
+              </div>
+            )}
             <div
               className="viewport"
               onDoubleClick={(e) => {
@@ -391,13 +454,39 @@ function ServeScreen() {
               onLostPointerCapture={() => (drag.current = null)}
             >
               <canvas ref={canvas} aria-hidden="true" />
-              <canvas ref={overlay} role="img" aria-label={stage.name + "动作示范 · " + current.label} />
+              <canvas
+                ref={overlay}
+                role="img"
+                aria-label={stage.name + "动作示范 · " + current.label + (chosen ? " · " + chosen : "")}
+              />
+              {pins.map(({ index, x, y, color }) => {
+                const entry = list[index];
+                if (!entry) return null;
+                const level = report.marks[entry.id];
+                return (
+                  <button
+                    className="pin"
+                    key={entry.id}
+                    onClick={() => jump(entry.s, index)}
+                    aria-label={"定位" + entry.label}
+                    title={entry.label + (level ? " · " + level : "")}
+                    style={{ left: x, top: y, "--tint": color } as CSSProperties}
+                  >
+                    <b className={level ? "marked" : ""}>{index + 1}</b>
+                  </button>
+                );
+              })}
               {!scene && <div className="loading">载入发球动作…</div>}
               <div className="viewHead">
-                <span>
-                  <Icon name="cube" />
-                  {scene?.fallback ? "骨架示意" : "动作示范"}
-                </span>
+                <button
+                  className="showMarks"
+                  title="显示或隐藏评分点"
+                  aria-pressed={markers}
+                  onClick={() => setMarkers(!markers)}
+                >
+                  <Icon name="target" />
+                  <span>{scene?.fallback ? "骨架示意" : "评分点"}</span>
+                </button>
                 <div className="switch">
                   <button aria-pressed={!view} onClick={() => setView(undefined)}>
                     推荐
@@ -416,7 +505,7 @@ function ServeScreen() {
               <div className="viewFoot">
                 <span>
                   <Icon name="orbit" />
-                  拖动旋转
+                  {pins.length ? "点编号 · 拖动旋转" : "拖动旋转"}
                 </span>
                 <span>
                   <button aria-pressed={close} title="双击画面或按 C 切换近景" onClick={toggleClose}>
@@ -429,6 +518,38 @@ function ServeScreen() {
                   </button>
                 </span>
               </div>
+            </div>
+            <div className="direct" style={{ "--tint": tint } as CSSProperties}>
+              <button
+                aria-label="上一个观察项"
+                onClick={() => jump(s, (current.i + list.length - 1) % list.length)}
+              >
+                <Icon name="back" />
+              </button>
+              <strong aria-live="polite">
+                <b>{current.i + 1}</b>
+                {current.label}
+              </strong>
+              <button aria-label="下一个观察项" onClick={() => jump(s, (current.i + 1) % list.length)}>
+                <Icon name="next" />
+              </button>
+              {student ? (
+                <span>{chosen ?? "跟练"}</span>
+              ) : (
+                <div role="group" aria-label="当前动作评分">
+                  {grades.map((grade, i) => (
+                    <button
+                      key={grade}
+                      style={{ "--level": colors[i] } as CSSProperties}
+                      onClick={() => rate(current, grade)}
+                      aria-label={"当前项评为" + grade}
+                      aria-pressed={chosen === grade}
+                    >
+                      {grade}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="controls">
               <button
@@ -477,7 +598,19 @@ function ServeScreen() {
             </div>
           </section>
 
-          <section className="panel rating">
+          <section className="panel rating" style={{ "--tint": tint } as CSSProperties}>
+            <div className="ratingTitle">
+              <strong>{student && !all.count ? "观察清单" : "动作评分表"}</strong>
+              <span>{all.count} / 31</span>
+              <button onClick={() => setWhole(!whole)} aria-pressed={whole}>
+                {whole ? "仅看本阶段" : "31 项总表"}
+              </button>
+            </div>
+            <div className="progress">
+              {items.map((item) => (
+                <i key={item.id} style={{ background: gradeColor(report.marks[item.id]) }} />
+              ))}
+            </div>
             <div className="ratingHead">
               <div>
                 <p className="kicker">
@@ -512,48 +645,66 @@ function ServeScreen() {
                   ))
                 )}
               </div>
-              {list.map((item) => {
-                const grade = report.marks[item.id];
-                return (
-                  <div key={item.id} className={"row entry" + (current.id === item.id ? " active" : "")}>
-                    <button
-                      className="label"
-                      onClick={() => jump(s, item.i)}
-                      aria-pressed={current.id === item.id}
-                    >
-                      {item.label}
-                    </button>
-                    {student ? (
-                      <button
-                        className="result"
-                        onClick={() => jump(s, item.i)}
-                        style={{ color: grade ? colors[grades.indexOf(grade)] : undefined }}
-                      >
-                        {grade ?? (all.count ? "未评" : "")}
-                        <Icon name="next" />
-                      </button>
-                    ) : (
-                      grades.map((g, i) => (
-                        <button
-                          key={g}
-                          aria-label={item.label + " · " + g}
-                          aria-pressed={grade === g}
-                          className="grade"
-                          style={{ "--grade": colors[i] } as CSSProperties}
-                          onClick={() => rate(item, g)}
-                        >
-                          <span>{grade === g && <Icon name="tick" />}</span>
+              <div className={whole ? "allRows" : "stageRows"} ref={listBox}>
+                {(whole ? items : list).map((item) => {
+                  const grade = report.marks[item.id];
+                  return (
+                    <div key={item.id}>
+                      {whole && item.i === 0 && (
+                        <button className="stageGroup" onClick={() => jump(item.s)}>
+                          {pad(item.s + 1)}　{stages[item.s].name}
+                          <small>
+                            {summary(report, item.s).count} / {stages[item.s].checks.length}
+                          </small>
                         </button>
-                      ))
-                    )}
-                  </div>
-                );
-              })}
+                      )}
+                      <div className={"row entry" + (current.id === item.id ? " active" : "")}>
+                        <button
+                          className="label"
+                          aria-label={item.label}
+                          onClick={() => {
+                            jump(item.s, item.i);
+                            if (window.innerWidth <= 820) player.current?.scrollIntoView({ block: "center" });
+                          }}
+                          aria-pressed={current.id === item.id}
+                        >
+                          <i style={{ color: gradeColor(grade) }}>{item.i + 1}</i>
+                          {item.label}
+                        </button>
+                        {student ? (
+                          <button
+                            className="result"
+                            onClick={() => jump(item.s, item.i)}
+                            style={{ color: grade ? colors[grades.indexOf(grade)] : undefined }}
+                          >
+                            {grade ?? (all.count ? "未评" : "")}
+                            <Icon name="next" />
+                          </button>
+                        ) : (
+                          grades.map((g, i) => (
+                            <button
+                              key={g}
+                              aria-label={item.label + " · " + g}
+                              aria-pressed={grade === g}
+                              className="grade"
+                              style={{ "--grade": colors[i] } as CSSProperties}
+                              onClick={() => rate(item, g)}
+                            >
+                              <span>{grade === g && <Icon name="tick" />}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
             <div className="cue">
               <strong>
                 <Icon name="target" />
                 {current.label}
+                {chosen && <span> · {chosen}</span>}
               </strong>
               <p>{current.cue}</p>
             </div>
@@ -593,7 +744,7 @@ function ServeScreen() {
                     <span
                       className="pose"
                       style={{
-                        backgroundImage: scene ? "url(" + scene.thumbnails[index] + ")" : undefined,
+                        backgroundImage: thumbs[index] ? "url(" + thumbs[index] + ")" : undefined,
                         transform: report.left ? "scaleX(-1)" : "",
                       }}
                     />

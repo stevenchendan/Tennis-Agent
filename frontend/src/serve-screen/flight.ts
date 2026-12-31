@@ -45,7 +45,7 @@ function ribbon(points: T.Vector3[], start: number, end: number, dotted: boolean
         vec2 axis = v.xy * p.z - p.xy * v.z;
         vec2 normal = vec2(-axis.y, axis.x) / max(length(axis), .000001);
         power = dotted ? 1. : clamp(1. - (now-uv.y) / .34, 0., 1.);
-        p.xy += normal * uv.x * (dotted ? .011 : mix(.008, .032, power));
+        p.xy += normal * uv.x * (dotted ? .017 : mix(.011, .036, power));
         data = uv;
         gl_Position = projectionMatrix * p;
       }`,
@@ -56,12 +56,13 @@ function ribbon(points: T.Vector3[], start: number, end: number, dotted: boolean
       void main(){
         float edge = abs(data.x);
         if(dotted){
-          float d = length(vec2(edge, (fract(data.y / .062) - .5)*5.));
-          gl_FragColor = vec4(.88,1.,.53, .8*(1.-smoothstep(.48,1.,d)));
+          float d = length(vec2(edge, (fract(data.y / .062) - .5)*3.7));
+          vec3 colour=mix(vec3(.94,1.,.48),vec3(.03,.19,.25),smoothstep(.42,.67,d));
+          gl_FragColor = vec4(colour, .98*(1.-smoothstep(.76,1.,d)));
         } else {
           float core = 1. - smoothstep(.08,.53,edge);
           float glow = 1. - smoothstep(.0,1.,edge);
-          gl_FragColor = vec4(mix(vec3(.04,.65,1.),vec3(.52,.98,1.),core), power*(.74*core+.26*glow));
+          gl_FragColor = vec4(mix(vec3(.02,.23,.36),vec3(.4,.97,1.),core), power*(.52*core+.63*glow));
         }
       }`,
   });
@@ -106,6 +107,12 @@ export function flight(
     }),
   );
   ball.castShadow = true;
+  const edge = new T.Mesh(
+    new T.SphereGeometry(0.041, 24, 16),
+    new T.MeshBasicMaterial({ color: "#123447", side: T.BackSide, depthWrite: false }),
+  );
+  edge.renderOrder = 1;
+  ball.add(edge);
   // One continuous, curved felt seam.
   const seam = Array.from({ length: 80 }, (_, i) => {
     const t = (i * Math.PI) / 40;
@@ -146,9 +153,12 @@ export function flight(
     toss.mesh.visible = trace && time >= release && time <= contact;
     exit.mesh.visible = trace && time > contact && time < contact + 0.12;
     trail.reveal(time, time - 0.34, time);
+    // Clear the ascent after the apex so its dots don't cross the face
+    // during racket drop and acceleration in the side view.
+    const ascent = T.MathUtils.lerp(release, 0.86, T.MathUtils.smoothstep(time, 0.9, 1.12));
     toss.reveal(
       time,
-      wide || time < 0.5 ? release : contact - 0.13,
+      wide ? ascent : time < 0.5 ? release : contact - 0.13,
       wide || time >= 0.5 ? contact : release + 0.23,
     );
     exit.reveal(time, contact, time);

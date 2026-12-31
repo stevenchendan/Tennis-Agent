@@ -2,10 +2,13 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createAthlete } from "../lib/tennis-motion/athlete";
 import { serve } from "../lib/drills/recorded-motion.json";
-import { stages, type Target } from "./assessment";
+import { stages, type Target, type Grade } from "./assessment";
+import { placeMarkers, gradeColor } from "./markers";
 import { fitPlayer } from "./player";
 import { court } from "./court";
 import { flight } from "./flight";
+import { environment } from "./light";
+import { ink } from "./ink";
 
 declare const ATHLETE_GLB: string, RACKET_GLB: string;
 export const duration = stages[7].time;
@@ -22,6 +25,10 @@ export type View = {
   trace: boolean;
   playing: boolean;
   close?: boolean;
+  look?: number;
+  reflections?: boolean;
+  checks?: { target: Target; grade?: Grade }[];
+  selected?: number;
 };
 const v = (p: number[]) => new T.Vector3().fromArray(p);
 // Metres above the court, sampled at the lowest deformed sole during
@@ -108,7 +115,14 @@ async function studio(canvas: HTMLCanvasElement) {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
-  const { shadow, backdrop, invalidate } = court();
+  const { panorama, gloss, update, capture } = await environment();
+  const { shadow, backdrop, invalidate } = court(panorama);
+  const colorPlayer = ink(rig.group, rig.racket);
+  const skeletons = new Set<T.Skeleton>();
+  rig.group.traverse((part) => {
+    if (part instanceof T.SkinnedMesh) skeletons.add(part.skeleton);
+  });
+  let style = -1;
   const paths = flight(swing, duration, ballAt, release, contact);
   const key = new T.DirectionalLight("#fff1da", 2.72);
   key.position.set(3.5, 5, -2.7);
@@ -122,6 +136,7 @@ async function studio(canvas: HTMLCanvasElement) {
   rim.position.set(-3, 2, 3);
   scene.add(
     shadow,
+    gloss,
     paths.group,
     rig.group,
     key,
@@ -136,7 +151,7 @@ async function studio(canvas: HTMLCanvasElement) {
   });
   return {
     render(
-      camera: T.Camera,
+      camera: T.PerspectiveCamera,
       time: number,
       w: number,
       h: number,
@@ -144,10 +159,19 @@ async function studio(canvas: HTMLCanvasElement) {
       ball: T.Vector3,
       trace: boolean,
       wide: boolean,
+      pose: ReturnType<typeof sample>,
+      look: number,
+      reflections: boolean,
     ) {
-      shadow.visible = !thumb;
-      scene.background = thumb ? null : backdrop(renderer, camera, w, h);
-      paths.update(time, ball, trace && !thumb, wide);
+      update(look, pose.joints, pose.tip, ball);
+      if (style !== look) {
+        colorPlayer(look);
+        if (look === 1) key.position.set(-0.48, 4.6, 4.1);
+        else key.position.set(3.5, 5, -2.7);
+        shadow.material.opacity = [0.36, 0.48, 0.52][look];
+        renderer.shadowMap.needsUpdate = true;
+        style = look;
+      }
       renderer.shadowMap.enabled = !thumb;
       if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
       if (time !== posedAt) {
@@ -166,8 +190,22 @@ async function studio(canvas: HTMLCanvasElement) {
         });
         rig.group.position.y = -floorOffset(time);
         trackToss(time);
+        // The previous shadow pass can share the next thumbnail's WebGL
+        // frame counter. Keep cloth and rigid attachments on the same pose.
+        rig.group.updateMatrixWorld(true);
+        skeletons.forEach((skeleton) => skeleton.update());
         posedAt = time;
       }
+      if (!thumb && reflections) {
+        scene.background = null;
+        gloss.visible = shadow.visible = false;
+        paths.update(time, ball, false, wide);
+        capture(renderer, scene, camera, w, h);
+      }
+      gloss.visible = !thumb && reflections;
+      shadow.visible = !thumb;
+      scene.background = thumb ? null : backdrop(renderer, camera, w, h, look);
+      paths.update(time, ball, trace && !thumb, wide);
       renderer.render(scene, camera);
     },
   };
@@ -221,7 +259,7 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     ctx.ellipse(x, y, unit * 0.18, unit * 0.118, Math.atan2(ty - y, tx - x), 0, 2 * Math.PI);
     ctx.stroke();
   }
-  function pin(point: T.Vector3, label: string, pose: ReturnType<typeof sample>, ball: T.Vector3) {
+  function pin(point: T.Vector3, label: string, pose: ReturnType<typeof sample>, ball: T.Vector3, color: string) {
     const [x, y] = xy(point);
     if (x < 0 || y < 0 || x > width || y > height) return;
     ctx.font = "bold 13px 'Microsoft YaHei',sans-serif";
@@ -248,8 +286,11 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     const initial = clamp(y + (y < 105 ? 32 : -48));
     const top =
       [initial, hy - radius - 18, y + 44, hy + radius + 18, y - 92, y + 92].map(clamp).find(clear) ?? initial;
-    ctx.lineWidth = 1.3;
-    ctx.strokeStyle = "#d1ff81";
+    ctx.save();
+    ctx.shadowColor = "#061629c9";
+    ctx.shadowBlur = 3;
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = color;
     ctx.beginPath();
     ctx.arc(x, y, 13, 0, Math.PI * 2);
     ctx.stroke();
@@ -258,13 +299,15 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     ctx.lineTo(x + side * 23, y);
     ctx.lineTo(end, top);
     ctx.stroke();
-    ctx.fillStyle = "#cbff73";
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.roundRect(left, top - 14, box, 28, 6);
     ctx.fill();
-    ctx.fillStyle = "#172518";
+    ctx.restore();
+    ctx.fillStyle = "#132036";
     ctx.textBaseline = "middle";
     ctx.fillText(label, left + 12, top + 1);
+    return { left, top, box };
   }
   function draw(view: View, thumb = false) {
     const { time, target, label, left, yaw, pitch, trace, playing } = view;
@@ -311,7 +354,19 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     mirror = left;
     if (webgl) {
       canvas.style.transform = left ? "scaleX(-1)" : "";
-      webgl.render(camera, time, w, h, thumb, ball, trace, framing > 0.5);
+      webgl.render(
+        camera,
+        time,
+        w,
+        h,
+        thumb,
+        ball,
+        trace,
+        framing > 0.5,
+        pose,
+        view.look ?? 0,
+        view.reflections ?? true,
+      );
     } else fallback(pose);
     if (!webgl && trace && !thumb) {
       ctx.lineCap = "round";
@@ -326,7 +381,8 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
       ctx.globalAlpha = 1;
       ctx.setLineDash([3, 6]);
       if (time >= release && time <= contact) {
-        const path = Array.from({ length: 48 }, (_, i) => ballAt(release + ((contact - release) * i) / 47)).filter(
+        const start = T.MathUtils.lerp(release, 0.86, T.MathUtils.smoothstep(time, 0.9, 1.12));
+        const path = Array.from({ length: 48 }, (_, i) => ballAt(start + ((contact - start) * i) / 47)).filter(
           (_, i) => framing > 0.5 || (time < 0.5 ? i < 11 : i > 41),
         );
         line(path, "#e7ff998c", 1.5);
@@ -340,22 +396,52 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
       disc(ball, Math.max(4, height * 0.014 * camera.zoom), "#e3ff40");
       ctx.shadowBlur = 0;
     }
-    if (!thumb && !playing && label) pin(focus, label, pose, ball);
+    if (!thumb && !playing && label) {
+      const index = view.selected ?? 0;
+      const color = gradeColor(view.checks?.[index].grade) ?? "#cbff73";
+      const box = pin(focus, label, pose, ball, color);
+      if (box && view.checks && !close) {
+        const head = xy(pose.joints[3].clone().lerp(pose.joints[2], -0.85));
+        return placeMarkers(
+          ctx,
+          width,
+          height,
+          view.checks,
+          index,
+          (t) => xy(t === "ball" ? ball : t === "racket" ? pose.racket : pose.joints[t]),
+          head,
+          box,
+        );
+      }
+    }
+    return [];
   }
 
-  const thumbnails = stages.map((stage, i) => {
-    const yaw = recommended[i];
-    draw(
-      { time: stage.time, target: 0, label: "", left: false, yaw, pitch: 0.055, trace: false, playing: false },
-      true,
-    );
-    const image = document.createElement("canvas");
-    image.width = width;
-    image.height = height;
-    const c = image.getContext("2d")!;
-    if (webgl) c.drawImage(canvas, 0, 0);
-    c.drawImage(overlay, 0, 0);
-    return image.toDataURL();
-  });
-  return { draw, project: xy, thumbnails, fallback: !webgl };
+  const thumbnails: string[][] = [];
+  const imagesFor = (look: number) =>
+    (thumbnails[look] ??= stages.map((stage, i) => {
+      const yaw = recommended[i];
+      draw(
+        {
+          time: stage.time,
+          target: 0,
+          label: "",
+          left: false,
+          yaw,
+          pitch: 0.055,
+          trace: false,
+          playing: false,
+          look,
+        },
+        true,
+      );
+      const image = document.createElement("canvas");
+      image.width = width;
+      image.height = height;
+      const c = image.getContext("2d")!;
+      if (webgl) c.drawImage(canvas, 0, 0);
+      c.drawImage(overlay, 0, 0);
+      return image.toDataURL();
+    }));
+  return { draw, project: xy, imagesFor, fallback: !webgl };
 }

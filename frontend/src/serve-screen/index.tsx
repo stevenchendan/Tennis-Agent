@@ -5,7 +5,6 @@ import {
   colors,
   defaultItem,
   grades,
-  looks,
   items,
   parseReport,
   stageAt,
@@ -101,7 +100,6 @@ function ServeScreen() {
   const [view, setView] = useState<{ yaw: number; pitch: number }>();
   const [portrait, setPortrait] = useState<{ yaw: number; pitch: number }>();
   const [scene, setScene] = useState<Scene>();
-  const [thumbs, setThumbs] = useState<string[]>([]);
   const [pins, setPins] = useState<Marker[]>([]);
   const [whole, setWhole] = useState(false);
   const [markers, setMarkers] = useState(true);
@@ -175,10 +173,6 @@ function ServeScreen() {
   const latestDraw = useRef<() => void>(null);
   useEffect(() => {
     if (!scene) return;
-    setThumbs(scene.imagesFor(report.look));
-  }, [scene, report.look]);
-  useEffect(() => {
-    if (!scene) return;
     latestDraw.current = () => {
       const dots = scene.draw({
         yaw,
@@ -191,7 +185,6 @@ function ServeScreen() {
         trace: trace && !portrait,
         playing,
         close,
-        look: report.look,
         checks: items
           .filter((it) => it.s === current.s)
           .map((it) => ({ target: it.target, grade: report.marks[it.id] })),
@@ -211,7 +204,6 @@ function ServeScreen() {
     trace,
     playing,
     close,
-    report.look,
     report.marks,
     markers,
   ]);
@@ -284,7 +276,7 @@ function ServeScreen() {
     if (dialog !== "share" || !scene) return;
     let active = true;
     let url = "";
-    poster(report, scene.imagesFor(report.look))
+    poster(report, scene.thumbnails)
       .then((blob) => {
         if (active) {
           url = URL.createObjectURL(blob);
@@ -428,14 +420,9 @@ function ServeScreen() {
         <div className="layout">
           <section ref={player} className="player panel" aria-label="3D 发球回放">
             {scene && !scene.fallback && (
-              <div className="looks">
-                {looks.map((look, id) => (
-                  <button key={look} aria-pressed={report.look === id} onClick={() => update({ look: id })}>
-                    <i />
-                    {look}
-                  </button>
-                ))}
-                <button className="portrait" aria-pressed={!!portrait} onClick={togglePortrait}>
+              <div className="sceneBar">
+                <span>湖畔手绘</span>
+                <button aria-pressed={!!portrait} onClick={togglePortrait}>
                   <Icon name="user" />
                   人物特写
                 </button>
@@ -774,7 +761,7 @@ function ServeScreen() {
                     <span
                       className="pose"
                       style={{
-                        backgroundImage: thumbs[index] ? "url(" + thumbs[index] + ")" : undefined,
+                        backgroundImage: scene ? "url(" + scene.thumbnails[index] + ")" : undefined,
                         transform: report.left ? "scaleX(-1)" : "",
                       }}
                     />

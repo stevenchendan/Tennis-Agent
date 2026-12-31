@@ -25,6 +25,10 @@ assert.equal(summary(report, 3).count, 0);
 assert.throws(() => parseReport('{"marks":{"1.1":"bad"}}'));
 assert.throws(() => parseReport(JSON.stringify({ ...report, marks: { 9.1: "优秀" } })));
 report.note = "</script><script>document.body.remove()</script>";
+// Earlier drafts can carry a retired style. Preserve all assessment fields.
+for (const look of [0, 1, 2]) {
+  assert.deepEqual(parseReport(JSON.stringify({ ...report, look })), report);
+}
 const doc = serveDocument("", "", report);
 assert(!doc.includes(report.note));
 assert.deepEqual(parseReport(doc.match(/id="serve-data">(.+?)<\/script>/)[1]), report);
@@ -57,9 +61,14 @@ try {
     if (m.type() === "error") errors.push(m.text());
   });
   const button = (name) => page.getByRole("button", { name, exact: true });
+  const checkLake = async () => {
+    await page.getByText("湖畔手绘", { exact: true }).waitFor({ timeout: 15000 });
+    for (const name of ["湖畔手绘", "暮空动画", "夜场漫画"]) assert.equal(await button(name).count(), 0);
+    assert.equal(await button("人物特写").count(), 1);
+  };
   const open = async (file) => {
     await page.goto(pathToFileURL(file).href);
-    await page.locator(".looks").waitFor({ timeout: 15000 });
+    await checkLake();
   };
   const download = async (element, file) => {
     const pending = page.waitForEvent("download");
@@ -85,11 +94,7 @@ try {
   await button("仅看本阶段").click();
   assert.equal(await page.locator(".sequenceHead b").innerText(), "0");
   const screen = page.locator(".viewport canvas").first();
-  for (const look of ["暮空动画", "夜场漫画", "湖畔手绘"]) {
-    await button(look).click();
-    assert.equal(await button(look).getAttribute("aria-pressed"), "true");
-    assert.equal(await page.getByLabel("发球时间").inputValue(), "1.26");
-  }
+  assert.equal(await page.getByLabel("发球时间").inputValue(), "1.26");
   await button("评分点").click();
   await page.locator(".pin").first().waitFor({ state: "detached" });
   assert.equal(await page.locator(".pin").count(), 0);
@@ -213,10 +218,14 @@ try {
   assert.equal(await button("近景").getAttribute("aria-pressed"), "false");
   await page.keyboard.press("Backspace");
   await page.getByLabel("教练留言").fill(report.note);
-  await button("暮空动画").click();
+  await page.evaluate(() => {
+    const key = "tennis-agent.serve-screen.v1";
+    const draft = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify({ ...draft, look: 1 }));
+  });
   await page.reload();
-  await page.locator(".looks").waitFor();
-  assert.equal(await button("暮空动画").getAttribute("aria-pressed"), "true");
+  await checkLake();
+  assert.equal(await page.getByLabel("教练留言").inputValue(), report.note);
   assert.equal(await marks.getAttribute("aria-pressed"), "true");
   await button("发给学生").click();
   await download(button("下载学员版 HTML"), path.join(cache, "student.html"));
@@ -235,7 +244,7 @@ try {
   await open(path.join(cache, "student.html"));
   await checkPortrait();
   assert.equal(await button("光追反射").count(), 0);
-  assert.equal(await button("暮空动画").getAttribute("aria-pressed"), "true");
+  assert(!Object.hasOwn(JSON.parse(await page.locator("#serve-data").textContent()), "look"));
   assert.equal(await page.locator(".direct [role=group]").count(), 0);
   assert.equal(await page.locator(".note").innerText(), report.note);
   assert.equal(await page.locator(".grade,textarea").count(), 0);

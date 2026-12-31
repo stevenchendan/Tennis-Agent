@@ -37,19 +37,15 @@ h1{font-size:19px;border-left:1px solid #3b414b;padding-left:23px;margin-left:23
 .layout{display:grid;grid-template-columns:minmax(0,1.78fr) minmax(374px,1fr);grid-template-areas:"player rate" "steps steps";gap:24px 20px;align-items:start}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .player{grid-area:player;position:sticky;top:12px;container-type:inline-size}
-.looks{display:flex;align-items:center;padding:10px 14px;gap:5px;font-size:13px}
-.looks button{padding:7px 12px;border:1px solid transparent;color:#c4ccda}
-.looks button[aria-pressed=true]{background:#2a3644;border-color:#536579;color:white;font-weight:650}
-.looks .portrait{margin-left:auto}
-.looks i{display:block;width:17px;height:17px;border-radius:50%;background:linear-gradient(160deg,#ecf4ed 10%,#6cc9ef 42%,#238477 55%,#18505c)}
-.looks button:nth-child(2) i{background:linear-gradient(163deg,#444082,#f08492 40%,#ffce83 60%,#52375c 70%)}
-.looks button:nth-child(3) i{background:linear-gradient(165deg,#233563,#38dbef 43%,#182343 55%,#fd6d50 83%)}
+.sceneBar{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 10px 20px;font-size:13px}
+.sceneBar span{display:flex;align-items:center;gap:8px;font-weight:650}
+.sceneBar span:before{content:"";width:17px;height:17px;border-radius:50%;background:linear-gradient(160deg,#ecf4ed 10%,#6cc9ef 42%,#238477 55%,#18505c)}
+.sceneBar button{padding:7px 12px;border:1px solid transparent;color:#c4ccda}
+.sceneBar button[aria-pressed=true]{background:#2a3644;border-color:#536579;color:white;font-weight:650}
 @container (max-width:570px){
-  .looks{font-size:11px;gap:2px;padding:7px}
-  .looks button{padding:6px 4px;font-size:11px;gap:3px}
-  .looks i{height:12px;width:12px}
+  .sceneBar{font-size:12px;padding:7px 8px 7px 14px}
+  .sceneBar button{padding:6px 8px}
 }
-@container (max-width:360px){.looks button i,.looks .portrait svg{display:none}}
 .player:fullscreen{display:flex;flex-direction:column;justify-content:center;background:#091523;border:0;border-radius:0}
 .player:fullscreen .viewport{flex:1;max-height:106vw}
 .player:fullscreen .controls{padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box}

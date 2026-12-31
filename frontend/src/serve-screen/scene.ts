@@ -26,7 +26,6 @@ export type View = {
   playing: boolean;
   close?: boolean;
   portrait?: { yaw: number; pitch: number };
-  look?: number;
   checks?: { target: Target; grade?: Grade }[];
   selected?: number;
 };
@@ -121,14 +120,12 @@ async function studio(canvas: HTMLCanvasElement) {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
-  const { panorama, look: skyLook } = await environment();
-  const { shadow, backdrop, invalidate } = court(panorama);
-  const colorPlayer = ink(rig.group, rig.racket);
+  const { shadow, backdrop, invalidate } = court(await environment());
+  ink(rig.group, rig.racket);
   const skeletons = new Set<T.Skeleton>();
   rig.group.traverse((part) => {
     if (part instanceof T.SkinnedMesh) skeletons.add(part.skeleton);
   });
-  let style = -1;
   const paths = flight(swing, duration, ballAt, release, contact);
   const key = new T.DirectionalLight("#fff1da", 2.72);
   key.position.set(3.5, 5, -2.7);
@@ -164,18 +161,8 @@ async function studio(canvas: HTMLCanvasElement) {
       ball: T.Vector3,
       trace: boolean,
       wide: boolean,
-      look: number,
       portrait?: View["portrait"],
     ) {
-      if (style !== look) {
-        skyLook.value = look;
-        colorPlayer(look);
-        if (look === 1) key.position.set(-0.48, 4.6, 4.1);
-        else key.position.set(3.5, 5, -2.7);
-        shadow.material.opacity = [0.36, 0.48, 0.52][look];
-        renderer.shadowMap.needsUpdate = true;
-        style = look;
-      }
       renderer.shadowMap.enabled = !thumb;
       if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
       if (time !== posedAt) {
@@ -230,7 +217,7 @@ async function studio(canvas: HTMLCanvasElement) {
       }
       shadow.visible = !thumb;
       const blur = portrait ? 14 : 1;
-      scene.background = thumb ? null : backdrop(renderer, camera, w / blur, h / blur, look);
+      scene.background = thumb ? null : backdrop(renderer, camera, w / blur, h / blur);
       paths.update(time, ball, trace && !thumb, wide);
       renderer.render(scene, camera);
     },
@@ -390,7 +377,7 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     mirror = left;
     if (webgl) {
       canvas.style.transform = left ? "scaleX(-1)" : "";
-      webgl.render(camera, time, w, h, thumb, ball, trace, framing > 0.5, view.look ?? 0, view.portrait);
+      webgl.render(camera, time, w, h, thumb, ball, trace, framing > 0.5, view.portrait);
     } else fallback(pose);
     if (!webgl && trace && !thumb) {
       ctx.lineCap = "round";
@@ -441,31 +428,28 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     return [];
   }
 
-  const thumbnails: string[][] = [];
-  const imagesFor = (look: number) =>
-    (thumbnails[look] ??= stages.map((stage, i) => {
-      const yaw = recommended[i];
-      draw(
-        {
-          time: stage.time,
-          target: 0,
-          label: "",
-          left: false,
-          yaw,
-          pitch: 0.055,
-          trace: false,
-          playing: false,
-          look,
-        },
-        true,
-      );
-      const image = document.createElement("canvas");
-      image.width = width;
-      image.height = height;
-      const c = image.getContext("2d")!;
-      if (webgl) c.drawImage(canvas, 0, 0);
-      c.drawImage(overlay, 0, 0);
-      return image.toDataURL();
-    }));
-  return { draw, project: xy, imagesFor, fallback: !webgl };
+  const thumbnails = stages.map((stage, i) => {
+    const yaw = recommended[i];
+    draw(
+      {
+        time: stage.time,
+        target: 0,
+        label: "",
+        left: false,
+        yaw,
+        pitch: 0.055,
+        trace: false,
+        playing: false,
+      },
+      true,
+    );
+    const image = document.createElement("canvas");
+    image.width = width;
+    image.height = height;
+    const c = image.getContext("2d")!;
+    if (webgl) c.drawImage(canvas, 0, 0);
+    c.drawImage(overlay, 0, 0);
+    return image.toDataURL();
+  });
+  return { draw, project: xy, thumbnails, fallback: !webgl };
 }

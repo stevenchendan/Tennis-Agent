@@ -37,9 +37,10 @@ if (!process.argv.includes("--browser")) process.exit(0);
 
 // Optional browser checks use an externally supplied Playwright installation.
 const { chromium } = require("playwright");
+const gpu = process.argv.includes("--gpu");
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
-  args: ["--enable-unsafe-swiftshader", "--disable-logging"],
+  args: [gpu ? "--enable-gpu" : "--enable-unsafe-swiftshader", "--disable-logging"],
 });
 const output = path.join(root, "../output/serve");
 const cache = path.join(root, "../tmp/serve-tests");
@@ -52,7 +53,7 @@ try {
     console.error(e);
   });
   page.on("console", (m) => {
-    if (m.type() === "error") console.error(m.text());
+    if (m.type() === "error") errors.push(m.text());
   });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const open = async (file) => {
@@ -67,6 +68,46 @@ try {
   const snap = async (name) => page.screenshot({ path: path.join(cache, name + ".png"), fullPage: true });
   await open(path.join(root, "public/serve-screen.html"));
   await snap("coach");
+  const screen = page.locator(".viewport canvas").first();
+  if (gpu) {
+    const capabilities = await screen.evaluate((canvas) => {
+      const gl = canvas.getContext("webgl2");
+      const debug = gl.getExtension("WEBGL_debug_renderer_info");
+      return {
+        renderer: gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER),
+        version: gl.getParameter(gl.VERSION),
+        samples: gl.getParameter(gl.SAMPLES),
+      };
+    });
+    console.log(capabilities);
+    assert(!/SwiftShader|llvmpipe|basic render driver/i.test(capabilities.renderer), "Software renderer");
+  }
+  const labelLayer = () =>
+    page
+      .locator(".viewport canvas")
+      .last()
+      .evaluate((canvas) => canvas.toDataURL());
+  const frame = await screen.boundingBox();
+  const clip = { x: frame.x, y: frame.y + 80, width: frame.width, height: frame.height - 160 };
+  const withTrace = await page.screenshot({ clip });
+  const annotation = await labelLayer();
+  await button("轨迹").click();
+  assert(annotation === (await labelLayer()), "Disabling 3D trails should leave 2D labels unchanged");
+  assert(!withTrace.equals(await page.screenshot({ clip })), "GPU-rendered trails should change the action frame");
+  await button("轨迹").click();
+  await page.keyboard.press("c");
+  assert.equal(await button("近景").getAttribute("aria-pressed"), "true");
+  await snap("contact-close");
+  await page.locator(".viewport").dblclick();
+  assert.equal(await button("近景").getAttribute("aria-pressed"), "false");
+  if (await page.evaluate(() => document.fullscreenEnabled)) {
+    await page.keyboard.press("f");
+    await page.waitForFunction(() => document.fullscreenElement?.classList.contains("player"));
+    await page.waitForFunction(() => document.querySelector(".viewport canvas").height > 500);
+    await page.screenshot({ path: path.join(cache, "fullscreen.png") });
+    await button("退出全屏").click();
+    await page.waitForFunction(() => !document.fullscreenElement);
+  }
   for (const width of [390, 320, 768, 1024]) {
     await page.setViewportSize({ width, height: 844 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -81,6 +122,9 @@ try {
       }
       await page.locator(".tile").nth(2).click();
       await snap("narrow");
+      await button("近景").click();
+      await snap("narrow-close");
+      await button("近景").click();
     }
   }
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -109,6 +153,9 @@ try {
   assert.equal(await marks.getAttribute("aria-pressed"), "false");
   await marks.click();
   await page.getByLabel("学员姓名").fill("测试学员");
+  await page.keyboard.press("c");
+  assert.equal(await button("近景").getAttribute("aria-pressed"), "false");
+  await page.keyboard.press("Backspace");
   await page.getByLabel("教练留言").fill(report.note);
   await page.reload();
   await page.getByText("动作示范", { exact: true }).waitFor();

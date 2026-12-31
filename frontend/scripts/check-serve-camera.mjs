@@ -32,6 +32,8 @@ const clips = new Set(),
 const near = (p, b, m = 0) => p.x >= b.x - m && p.x <= b.x + b.w + m && p.y >= b.y - m && p.y <= b.y + b.h + m;
 for (const [w, h, mobile] of [
   [299, 310, true],
+  [299, 354, true],
+  [340, 400, true],
   [350, 340, true],
   [365, 354, true],
   [402, 385, true],
@@ -47,6 +49,14 @@ for (const [w, h, mobile] of [
         : { x: w - 228, y: 18, w: 208, h: 38 };
   surface.clientWidth = w;
   surface.clientHeight = h;
+  for (const left of [false, true]) {
+    for (let i = 0; i <= 170; i++) {
+      const time = i / 100;
+      scene.draw({ time, left, label: "", target: 0, trace: false, playing: false, yaw: Math.PI / 2, pitch: 0.115 });
+      const [x, y] = scene.project(sample(time).tip);
+      assert(Math.min(x, w-x, y, h-y) >= 6, `Racket clipped at ${time}s, ${w}×${h}, left=${left}`);
+    }
+  }
   for (let s = 0; s < 8; s++) {
     const stage = stages[s];
     for (let k = 0; k < stage.checks.length; k++) {
@@ -99,6 +109,18 @@ for (const [w, h, mobile] of [
               if (near(p, controls, 1)) covered.add([w, left, s + 1, name].join("-"));
             }
           }
+          marks.length = labels.length = 0;
+          scene.draw({ ...view, close: true });
+          const detail = labels[0];
+          const point = marks.at(-1);
+          assert(detail && point && point.r === 13, key);
+          assert(!near(point, detail, 13) && !near(point, controls, 13), key);
+          if (view.time <= contact) assert(!near(proj(ballAt(view.time)), detail, 6), key);
+          if (isDefault) {
+            assert(!near(proj(j[3].clone().lerp(j[2], -0.85)), detail, 16), key);
+            assert(!near(proj(racket), detail, 5), key);
+          }
+          assert(detail.x >= 0 && detail.y >= 0 && detail.x + detail.w <= w && detail.y + detail.h <= h, key);
           checked++;
         }
       }

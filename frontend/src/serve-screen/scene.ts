@@ -4,6 +4,8 @@ import { createAthlete } from "../lib/tennis-motion/athlete";
 import { serve } from "../lib/drills/recorded-motion.json";
 import { stages, type Target } from "./assessment";
 import { fitPlayer } from "./player";
+import { court } from "./court";
+import { flight } from "./flight";
 
 declare const ATHLETE_GLB: string, RACKET_GLB: string;
 export const duration = stages[7].time;
@@ -19,6 +21,7 @@ export type View = {
   pitch: number;
   trace: boolean;
   playing: boolean;
+  close?: boolean;
 };
 const v = (p: number[]) => new T.Vector3().fromArray(p);
 // Metres above the court, sampled at the lowest deformed sole during
@@ -84,37 +87,12 @@ export function ballAt(t: number) {
 }
 const swing = new T.CatmullRomCurve3(serve.poses.slice(0, 86).map((_, i) => sample(i * serve.dt).tip));
 
-function court() {
-  const floor = new T.Group();
-  const plane = (x: number, z: number, w: number, h: number, color: string, y = 0) => {
-    const mesh = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshStandardMaterial({ color, roughness: 1 }));
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(x, y, z);
-    mesh.receiveShadow = true;
-    floor.add(mesh);
-  };
-  plane(0, 0, 120, 120, "#235474");
-  plane(-1.5, -11.975, 10.97, 23.77, "#266599", 0.001);
-  const chalk = "#b4d9ed";
-  plane(-1.5, -0.09, 10.97, 0.055, chalk, 0.003);
-  plane(-1.5, -0.02, 0.045, 0.14, chalk, 0.003);
-  for (const x of [-6.985, -5.615, 2.615, 3.985]) plane(x, -11.975, 0.04, 23.77, chalk, 0.003);
-  plane(-1.5, -5.5, 8.23, 0.04, chalk, 0.003);
-  plane(-1.5, -11.895, 0.04, 12.8, chalk, 0.003);
-  const grid = new T.GridHelper(40, 80, "#a3dfff", "#a3dfff");
-  grid.material.transparent = true;
-  grid.material.opacity = 0.135;
-  grid.position.y = 0.002;
-  floor.add(grid);
-  return floor;
-}
-
 async function loadModel(data: string) {
   const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
   return (await new GLTFLoader().parseAsync(bytes.buffer, "")).scene;
 }
 async function studio(canvas: HTMLCanvasElement) {
-  const gl = canvas.getContext("webgl2", { alpha: true, antialias: true });
+  const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "high-performance" });
   if (!gl) return;
   const [body, racket] = await Promise.all([loadModel(ATHLETE_GLB), loadModel(RACKET_GLB)]);
   const rig = createAthlete(body, racket, "#ecf6ff");
@@ -127,39 +105,69 @@ async function studio(canvas: HTMLCanvasElement) {
   });
   const renderer = new T.WebGLRenderer({ canvas, context: gl, alpha: true, antialias: true });
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
-  const floor = court();
-  const key = new T.DirectionalLight("#ffecd3", 2.4);
-  key.position.set(3, 5, -3);
+  const { shadow, backdrop, invalidate } = court();
+  const paths = flight(swing, duration, ballAt, release, contact);
+  const key = new T.DirectionalLight("#fff1da", 2.72);
+  key.position.set(3.5, 5, -2.7);
+  key.target.position.set(0, 1.15, 0);
   key.castShadow = true;
   Object.assign(key.shadow.camera, { left: -2, right: 2, bottom: -2, top: 2, near: 0.1, far: 14 });
   key.shadow.mapSize.set(1024, 1024);
   key.shadow.normalBias = 0.012;
-  key.shadow.radius = 3;
-  const rim = new T.DirectionalLight("#97cdff", 3.1);
-  rim.position.set(-3, 4, 2);
-  scene.add(floor, rig.group, key, rim, new T.HemisphereLight("#e6f4ff", "#8097b7", 1.52));
-  scene.fog = new T.FogExp2("#102644", 0.043);
+  key.shadow.radius = 4;
+  const rim = new T.DirectionalLight("#a0dfff", 3.55);
+  rim.position.set(-3, 2, 3);
+  scene.add(
+    shadow,
+    paths.group,
+    rig.group,
+    key,
+    key.target,
+    rim,
+    new T.HemisphereLight("#f3f8ff", "#b3c6e8", 1.6),
+  );
+  let posedAt = -1;
+  canvas.addEventListener("webglcontextrestored", () => {
+    invalidate();
+    posedAt = -1;
+  });
   return {
-    render(camera: T.Camera, time: number, w: number, h: number, thumb: boolean) {
-      floor.visible = !thumb;
+    render(
+      camera: T.Camera,
+      time: number,
+      w: number,
+      h: number,
+      thumb: boolean,
+      ball: T.Vector3,
+      trace: boolean,
+      wide: boolean,
+    ) {
+      shadow.visible = !thumb;
+      scene.background = thumb ? null : backdrop(renderer, camera, w, h);
+      paths.update(time, ball, trace && !thumb, wide);
       renderer.shadowMap.enabled = !thumb;
       if (canvas.width !== w || canvas.height !== h) renderer.setSize(w, h, false);
-      rig.pose({
-        x: 0,
-        z: 0,
-        yaw: 0,
-        vx: 0,
-        vz: 0,
-        distance: 0,
-        stroke: "serve",
-        relativeTime: time - contact,
-        split: 0,
-        clipOnly: true,
-      });
-      rig.group.position.y = -floorOffset(time);
-      trackToss(time);
+      if (time !== posedAt) {
+        renderer.shadowMap.needsUpdate = true;
+        rig.pose({
+          x: 0,
+          z: 0,
+          yaw: 0,
+          vx: 0,
+          vz: 0,
+          distance: 0,
+          stroke: "serve",
+          relativeTime: time - contact,
+          split: 0,
+          clipOnly: true,
+        });
+        rig.group.position.y = -floorOffset(time);
+        trackToss(time);
+        posedAt = time;
+      }
       renderer.render(scene, camera);
     },
   };
@@ -192,7 +200,7 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     ctx.fill();
   }
   function fallback({ joints: j, racket, tip }: ReturnType<typeof sample>) {
-    const unit = height / 3.6;
+    const unit = (height / 3.6) * camera.zoom;
     ctx.lineCap = ctx.lineJoin = "round";
     for (const [a, b, c] of [
       [10, 11, 12],
@@ -213,7 +221,7 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     ctx.ellipse(x, y, unit * 0.18, unit * 0.118, Math.atan2(ty - y, tx - x), 0, 2 * Math.PI);
     ctx.stroke();
   }
-  function pin(point: T.Vector3, label: string, racket: T.Vector3) {
+  function pin(point: T.Vector3, label: string, pose: ReturnType<typeof sample>, ball: T.Vector3) {
     const [x, y] = xy(point);
     if (x < 0 || y < 0 || x > width || y > height) return;
     ctx.font = "bold 13px 'Microsoft YaHei',sans-serif";
@@ -221,11 +229,25 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     const side = (x < width * 0.46 && x > box + 54) || x + box + 54 > width ? -1 : 1;
     const end = side === 1 ? Math.min(width - box - 12, x + width * 0.17) : Math.max(box + 12, x - width * 0.17);
     const left = end - (side === 1 ? 0 : box);
-    let top = Math.max(68, Math.min(height - 56, y + (y < 105 ? 32 : -48)));
-    const [rx, ry] = xy(racket);
-    if (rx > left - 12 && rx < left + box + 12 && Math.abs(ry - top) < 26) {
-      top = Math.min(height - 56, y + 40);
-    }
+    const head = pose.joints[3].clone().lerp(pose.joints[2], -0.85);
+    const [hx, hy] = xy(head);
+    const [rx, ry] = xy(pose.racket);
+    const [bx, by] = xy(ball);
+    const radius = (height * camera.zoom * 0.16) / (0.536 * camera.position.distanceTo(head));
+    const clamp = (t: number) => T.MathUtils.clamp(t, 68, height - 58);
+    const clear = (top: number) => {
+      const covers = (px: number, py: number, r: number) =>
+        px > left - r && px < left + box + r && Math.abs(py - top) < r + 14;
+      return (
+        !covers(hx, hy, radius) &&
+        !covers(rx, ry, 12) &&
+        !covers(bx, by, Math.max(10, radius * 0.3)) &&
+        !covers(x, y, 14)
+      );
+    };
+    const initial = clamp(y + (y < 105 ? 32 : -48));
+    const top =
+      [initial, hy - radius - 18, y + 44, hy + radius + 18, y - 92, y + 92].map(clamp).find(clear) ?? initial;
     ctx.lineWidth = 1.3;
     ctx.strokeStyle = "#d1ff81";
     ctx.beginPath();
@@ -249,7 +271,13 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     width = thumb ? 280 : canvas.clientWidth;
     height = thumb ? 320 : canvas.clientHeight;
     if (!width || !height) return;
-    const ratio = thumb ? 1 : Math.min(2, window.devicePixelRatio || 1);
+    const ratio = thumb
+      ? 1
+      : Math.min(
+          playing ? 1.5 : 2,
+          Math.max(playing || !webgl ? 1 : 1.5, window.devicePixelRatio || 1),
+          Math.sqrt((playing ? 1600000 : 3200000) / (width * height)),
+        );
     const w = Math.round(width * ratio),
       h = Math.round(height * ratio);
     if (overlay.width !== w || overlay.height !== h) {
@@ -265,8 +293,16 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
         : T.MathUtils.smoothstep(time, 0.26, 0.62) * (1 - T.MathUtils.smoothstep(time, 1.12, 1.22));
     const middle = thumb ? Math.max(1.05, pose.tip.y / 2 + 0.04, pose.joints[6].y / 2) : 1.32 + 0.38 * framing;
     const center = new T.Vector3(-0.08, middle, thumb ? pose.joints[0].z : 0.1);
+    const ball = ballAt(time);
+    const focus = target === "racket" ? pose.racket : target === "ball" ? ball : pose.joints[target];
+    const close = view.close && !thumb && !playing;
+    camera.zoom = close ? 2.1 : 1;
+    if (close) center.lerp(focus, 0.76);
     camera.aspect = width / height;
-    const distance = thumb ? (middle * 2 + 0.4) / 0.536 : Math.max(6.65 + framing * 1.5, 5.25 / camera.aspect);
+    // Reserve space for the racket at maximum extension in a narrow side view.
+    const distance = thumb
+      ? (middle * 2 + 0.4) / 0.536
+      : T.MathUtils.lerp(Math.max(6.65, 6.14 / camera.aspect), Math.max(8.15, 6.14 / camera.aspect), framing);
     camera.position.setFromSphericalCoords(distance, Math.PI / 2 - pitch, yaw).add(center);
     camera.lookAt(center);
     camera.updateProjectionMatrix();
@@ -275,10 +311,9 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     mirror = left;
     if (webgl) {
       canvas.style.transform = left ? "scaleX(-1)" : "";
-      webgl.render(camera, time, w, h, thumb);
+      webgl.render(camera, time, w, h, thumb, ball, trace, framing > 0.5);
     } else fallback(pose);
-    const ball = ballAt(time);
-    if (trace && !thumb) {
+    if (!webgl && trace && !thumb) {
       ctx.lineCap = "round";
       const tail = Math.max(0, time - 0.34);
       const trail = Array.from({ length: 105 }, (_, i) =>
@@ -299,14 +334,13 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
         line([impact, ballAt(Math.min(time, contact + 0.085))], "#e7ff99b3", 1.5);
       ctx.setLineDash([]);
     }
-    if (time <= contact + 0.1) {
+    if (!webgl && time <= contact + 0.1) {
       ctx.shadowBlur = 16;
       ctx.shadowColor = "#d6ff41";
-      disc(ball, Math.max(4, height * 0.014), "#e3ff40");
+      disc(ball, Math.max(4, height * 0.014 * camera.zoom), "#e3ff40");
       ctx.shadowBlur = 0;
     }
-    if (!thumb && !playing && label)
-      pin(target === "racket" ? pose.racket : target === "ball" ? ball : pose.joints[target], label, pose.racket);
+    if (!thumb && !playing && label) pin(focus, label, pose, ball);
   }
 
   const thumbnails = stages.map((stage, i) => {

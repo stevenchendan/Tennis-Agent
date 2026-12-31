@@ -100,11 +100,21 @@ export function fitPlayer(rig: Rig) {
     part.material = material;
     if (material.name === "Eyes" || material.name === "Hair") part.visible = false;
     if (material.name === "Skin") trimSkin(part);
+    if (material.name === "Court shoes") material.color.multiplyScalar(1.55);
     const kit: Record<string, string> = { Jersey: "#ff692d", Skin: skin, Shorts: navy };
     if (kit[material.name]) {
       material.map = null;
       material.color.set(kit[material.name]);
       material.roughness = 1;
+    }
+    // Avoid glossy highlights on tightly folded fabric in close-ups.
+    if (material.name === "Jersey" || material.name === "Shorts") {
+      part.material = new T.MeshLambertMaterial({
+        name: material.name,
+        color: material.color,
+        side: material.side,
+        emissive: material.name === "Jersey" ? "#421807" : "#080e1c",
+      });
     }
   });
   const neck = rig.group.getObjectByName("Neck")!;

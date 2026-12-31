@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   blank,
   colors,
@@ -33,6 +33,9 @@ const paths = {
   target: "M21 12a9 9 0 1 1-9-9m4 9a4 4 0 1 1-4-4m0 4 9-9m-4 0v4h4",
   user: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0",
   cube: "m12 2 9 5v10l-9 5-9-5V7Zm0 10L3 7m9 5 9-5m-9 5v10",
+  expand: "M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5",
+  shrink: "M8 4v5H3m18 0h-5V4m0 16v-5h5M3 15h5v5",
+  zoom: "M20 20l-5-5m2-6a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM7 9h6m-3-3v6",
   tick: "m5 12 4 4L19 6",
 };
 function Icon({ name }: { name: keyof typeof paths }) {
@@ -90,6 +93,9 @@ function ServeScreen() {
   const [resume, setResume] = useState(false);
   const [speed, setSpeed] = useState(0.25);
   const [trace, setTrace] = useState(true);
+  const [close, setClose] = useState(false);
+  const [full, setFull] = useState(false);
+  const player = useRef<HTMLElement>(null);
   const [view, setView] = useState<{ yaw: number; pitch: number }>();
   const [scene, setScene] = useState<Scene>();
   const [image, setImage] = useState("");
@@ -109,6 +115,28 @@ function ServeScreen() {
   const all = summary(report),
     here = summary(report, s);
   const update = (fields: Partial<Report>) => setReport({ ...report, ...fields });
+  const toggleClose = useCallback(() => {
+    if (playing) {
+      play(false);
+      setResume(true);
+    }
+    setClose((value) => !value);
+  }, [playing]);
+  function toggleFull() {
+    if (!document.fullscreenEnabled) return;
+    const request = document.fullscreenElement ? document.exitFullscreen() : player.current!.requestFullscreen();
+    request.catch(() => setFull(document.fullscreenElement === player.current));
+  }
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (dialog || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (e.target instanceof Element && e.target.closest("input,select,textarea,[contenteditable]")) return;
+      if (e.code === "KeyC") toggleClose();
+      if (e.code === "KeyF") toggleFull();
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [dialog, toggleClose]);
 
   useEffect(() => {
     if (!local) return;
@@ -120,10 +148,14 @@ function ServeScreen() {
   }, [report]);
   useEffect(() => {
     createScene(canvas.current!, overlay.current!).then(setScene);
+    const sync = () => setFull(document.fullscreenElement === player.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
   }, []);
+  const latestDraw = useRef<() => void>(null);
   useEffect(() => {
     if (!scene) return;
-    const draw = () =>
+    latestDraw.current = () =>
       scene.draw({
         yaw,
         pitch,
@@ -133,13 +165,28 @@ function ServeScreen() {
         left: report.left,
         trace,
         playing,
+        close,
       });
-    draw();
-    if (playing) return;
-    const observer = new ResizeObserver(draw);
-    observer.observe(canvas.current!);
-    return () => observer.disconnect();
-  }, [scene, time, yaw, pitch, current, report.left, trace, playing]);
+    latestDraw.current();
+  }, [scene, time, yaw, pitch, current, report.left, trace, playing, close]);
+  useEffect(() => {
+    const surface = canvas.current!;
+    let width = surface.clientWidth,
+      height = surface.clientHeight;
+    const refresh = () => latestDraw.current?.();
+    const observer = new ResizeObserver(() => {
+      if (width === surface.clientWidth && height === surface.clientHeight) return;
+      width = surface.clientWidth;
+      height = surface.clientHeight;
+      refresh();
+    });
+    surface.addEventListener("webglcontextrestored", refresh);
+    observer.observe(surface);
+    return () => {
+      surface.removeEventListener("webglcontextrestored", refresh);
+      observer.disconnect();
+    };
+  }, [scene]);
   useEffect(() => {
     if (!playing) return;
     let id = 0,
@@ -217,6 +264,7 @@ function ServeScreen() {
       return;
     }
     if (!resume || time === duration) setTime(0);
+    setClose(false);
     play(true);
   }
   function rate(item: typeof current, grade: Grade) {
@@ -321,9 +369,12 @@ function ServeScreen() {
           {!student && <span className="stored">{saved ? "草稿保存在本机" : "草稿无法保存，请及时导出"}</span>}
         </div>
         <div className="layout">
-          <section className="player panel" aria-label="3D 发球回放">
+          <section ref={player} className="player panel" aria-label="3D 发球回放">
             <div
               className="viewport"
+              onDoubleClick={(e) => {
+                if (!(e.target as Element).closest("button")) toggleClose();
+              }}
               onPointerDown={(e) => {
                 if ((e.target as Element).closest("button")) return;
                 e.currentTarget.setPointerCapture(e.pointerId);
@@ -367,10 +418,16 @@ function ServeScreen() {
                   <Icon name="orbit" />
                   拖动旋转
                 </span>
-                <button aria-pressed={trace} onClick={() => setTrace(!trace)}>
-                  <Icon name="trail" />
-                  轨迹
-                </button>
+                <span>
+                  <button aria-pressed={close} title="双击画面或按 C 切换近景" onClick={toggleClose}>
+                    <Icon name="zoom" />
+                    近景
+                  </button>
+                  <button aria-pressed={trace} onClick={() => setTrace(!trace)}>
+                    <Icon name="trail" />
+                    轨迹
+                  </button>
+                </span>
               </div>
             </div>
             <div className="controls">
@@ -408,6 +465,15 @@ function ServeScreen() {
                   </option>
                 ))}
               </select>
+              {document.fullscreenEnabled && (
+                <button
+                  aria-label={full ? "退出全屏" : "全屏演示"}
+                  title={full ? "退出全屏 (F)" : "全屏演示 (F)"}
+                  onClick={toggleFull}
+                >
+                  <Icon name={full ? "shrink" : "expand"} />
+                </button>
+              )}
             </div>
           </section>
 

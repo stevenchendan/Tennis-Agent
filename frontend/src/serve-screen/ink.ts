@@ -21,16 +21,13 @@ const shade = `
     if(p.y>1.39 && seam<.070) base=trim*.63;
     if(p.y>1.35 && seam>.108 && seam<.114) base=trim;
     if(p.y>1.25 && ((side>.327 && side<.342)||(side>.314 && side<.318))) base=trim;
-    if(styleId==0 && p.y>1.08 && p.y<1.36 && side>.127 && side<.22){
-      float band=p.y+abs(p.z-.04)*.64;
-      if(band<1.292) base=mix(base,trim,.12);
+    if(styleId==1){
+      float sash = p.y-.32*p.x;
+      if(side<.191 && (abs(sash-1.19)<.021 || abs(sash-1.148)<.005)) base=trim;
     }
-    if(styleId==1 && (abs(p.y-.48*p.x-1.235)<.041 || abs(p.y-.48*p.x-1.17)<.007)) base=trim;
-    if(styleId==2 && p.y>.96 && p.y<1.38 && p.z>.025 && side>.105 && side<.22) base=vec3(.016,.02,.049);
-    vec2 badge=vec2(p.x-.085,p.y-1.288);
-    if(p.z>.07 && length(badge)<.019 && abs(badge.y-.5*badge.x)>.002) base=trim;
-    if(abs(p.x)<.004 && p.z>.084 && p.y>1.307 && p.y<1.412) base=trim;
-    if(abs(p.x)<.007 && p.z>.105 && p.y>1.365 && p.y<1.388) base=vec3(.75,.69,.51);
+    if(styleId==2 && p.y<1.32 && side>.126+.42*max(0.,p.y-1.21) && side<.20) base=vec3(.016,.02,.049);
+    if(abs(p.x)<.004 && p.z>.072 && p.y>1.328 && p.y<1.412) base=trim;
+    if(abs(p.x)<.007 && p.z>.078 && p.y>1.365 && p.y<1.388) base=vec3(.75,.69,.51);
   }
   if(cloth==2 && (abs(p.x)>.161 || (p.y>.636 && p.y<.645))) base=trim;
   vec3 n=normalize(normal);
@@ -55,6 +52,16 @@ const shade = `
     col=base*(.19+.54*step(-.12,value)+.42*step(.64,value));
     col+=vec3(.0,.67,1.)*smoothstep(.45,.58,rim)*step(.05,n.x);
     col=mix(vec3(.006,.007,.024),col,smoothstep(.10,.19,facing));
+  }
+  if(cloth==1){
+    // A diffuse fabric ramp keeps the mid-torso free of a hard shadow band.
+    float softness=smoothstep(.99,1.16,p.y)*(1.-smoothstep(1.36,1.41,p.y));
+    softness*=1.-smoothstep(.14,.23,abs(p.x));
+    float diffuseLevel=smoothstep(-.72,.84,light);
+    vec3 fabric=base*mix(vec3(.66,.68,.78),vec3(1.12,1.04,.98),diffuseLevel);
+    if(styleId==1) fabric=base*mix(vec3(.62,.52,.81),vec3(1.24,.91,.69),diffuseLevel)+vec3(.012,.009,.037);
+    if(styleId==2) fabric=base*(.42+.69*diffuseLevel);
+    col=mix(col,fabric,.82*softness*smoothstep(.08,.42,facing));
   }
   if(cloth==3 || cloth==5 || cloth==6){
     if(cloth==3) base=mix(vec3(.94,.562,.406),base,pigment);
@@ -116,15 +123,25 @@ export function ink(root: T.Group, racket: T.Group) {
     if (!(mesh instanceof T.SkinnedMesh)) return;
     const edge = new T.MeshBasicMaterial({ side: T.BackSide, color: "#16172e" });
     edge.onBeforeCompile = (shader) => {
-      shader.uniforms.styleId = styleId;
+      Object.assign(shader.uniforms, { styleId, before: { value: bind }, cloth: { value: cloth } });
       shader.vertexShader =
-        "uniform int styleId;\n" +
+        "uniform int styleId, cloth; uniform mat4 before;\n" +
         shader.vertexShader.replace(
           "#include <project_vertex>",
           `
         #include <project_vertex>
         vec3 vn=normalize(normalMatrix*objectNormal);
-        gl_Position.xy+=vn.xy*(styleId==2?.008:styleId==1?.0035:.004)*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+        float width=styleId==2?.008:styleId==1?.0035:.004;
+        if(cloth==1){
+          // Keep the reverse shell inside the tight folds under the sleeves.
+          vec3 p=(before*vec4(position,1.)).xyz;
+          float side=abs(p.x);
+          float crease=smoothstep(.11,.17,side)*(1.-smoothstep(.28,.34,side))*(1.-smoothstep(1.32,1.39,p.y));
+          width*=1.-.85*crease;
+          mvPosition.z-=.003+.009*crease;
+          gl_Position=projectionMatrix*mvPosition;
+        }
+        gl_Position.xy+=vn.xy*width*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
       `,
         );
     };

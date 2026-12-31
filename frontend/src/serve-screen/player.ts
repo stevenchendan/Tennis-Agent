@@ -74,14 +74,26 @@ function fitKit(mesh: T.SkinnedMesh, shirt: boolean) {
     const { y } = point;
     const taper = T.MathUtils.smoothstep(y, 0.76, 1.08) * (1 - T.MathUtils.smoothstep(y, 1.09, 1.31));
     const tuck = shirt ? 0 : T.MathUtils.smoothstep(y, 0.78, 0.885);
-    point.x *= 1 - 0.115 * taper - 0.14 * tuck;
-    point.z = 0.053 + (point.z - 0.053) * (1 - 0.16 * taper - 0.31 * tuck);
+    point.x *= 1 - 0.065 * taper - 0.14 * tuck;
+    point.z = 0.053 + (point.z - 0.053) * (1 - 0.16 * taper - 0.48 * tuck);
     if (shirt) {
+      // Redistribute the excess depth of this source jersey in bind space.
+      // Blend out before the sleeves, neckline and hem. All poses keep the
+      // original weights and attachment points on the motion rig.
+      const body = 1 - T.MathUtils.smoothstep(Math.abs(point.x), 0.154, 0.25);
+      const upper = T.MathUtils.smoothstep(y, 0.895, 1.175) * (1 - T.MathUtils.smoothstep(y, 1.335, 1.423));
+      const chest = Math.exp(-(((y - 1.304) / 0.078) ** 2));
+      const depth = (0.045 + 0.044 * chest) * T.MathUtils.smoothstep(point.z, -0.015, 0.222);
+      // Round the front panel into each armhole instead of leaving a shelf
+      // where the upper arm folds against the ribs during follow-through.
+      const side = T.MathUtils.smoothstep(Math.abs(point.x), 0.067, 0.17);
+      const armhole = side * T.MathUtils.smoothstep(point.z, 0.012, 0.15);
+      point.z -= body * upper * (depth + 0.041 * armhole);
       // Straighten the upturned front hem of the original outfit.
       const front = T.MathUtils.smoothstep(point.z, 0.085, 0.16);
       const fold = Math.exp(-((point.x / 0.057) ** 2)) * front * (1 - T.MathUtils.smoothstep(y, 0.97, 1.11));
       point.y -= 0.09 * fold;
-      point.z -= 0.033 * fold;
+      point.z -= 0.027 * fold;
       const collar =
         T.MathUtils.smoothstep(y, 1.38, 1.42) * (1 - T.MathUtils.smoothstep(Math.abs(point.x), 0.08, 0.16));
       point.x *= 1 - 0.14 * collar;

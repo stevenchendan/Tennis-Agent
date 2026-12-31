@@ -179,6 +179,22 @@ export function court(panorama: T.Object3D) {
     post.position.set(6.4 * side, 0.55, 0);
     club.add(post);
   }
+  // Close the indoor court above the wall panels for upward views.
+  const roof = texture(512, 1024, (c) => {
+    c.fillStyle = "#0a1d34";
+    c.fillRect(0, 0, 512, 1024);
+    for (let y = 0; y < 1024; y += 128) {
+      c.fillStyle = "#061629";
+      c.fillRect(0, y, 512, 9);
+      c.fillStyle = "#16324b";
+      c.fillRect(0, y + 9, 512, 2);
+      c.fillStyle = "#609ab8";
+      for (const x of [56, 452]) c.fillRect(x, y + 30, 4, 80);
+    }
+  });
+  const ceiling = plane(21.6, 40, new T.MeshBasicMaterial({ map: roof }), 0, 8, 0);
+  ceiling.rotation.x = Math.PI / 2;
+  walls.push(ceiling);
   const shadow = new T.Mesh(new T.PlaneGeometry(7, 7), new T.ShadowMaterial({ opacity: 0.44 }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.receiveShadow = true;

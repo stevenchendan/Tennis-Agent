@@ -8,12 +8,24 @@ const world = `
   uniform sampler2D atlas;
   uniform int look;
   vec3 sky(vec3 rd, float lod) {
-    float u=.5-(atan(rd.x,rd.z)+.382)*.95492966;
-    float v=.35+rd.y*3.15;
+    // The paintings stop above the treetops. Continue into a sky dome
+    // before the last texel, with no azimuth dependence at the pole.
+    float height=smoothstep(.14,.56,rd.y);
+    vec3 blue=mix(vec3(.018,.233,.72),vec3(.008,.103,.44),height);
+    vec3 dusk=mix(vec3(.076,.069,.24),vec3(.019,.026,.123),height);
+    vec3 zenith=look==0 ? blue : dusk;
+    if(rd.y>=.294) return zenith;
+    float u=.5-(atan(rd.x,rd.z)+.382)*5./6.2831853;
+    float v=.35+rd.y*3.15-1.3*max(0.,rd.y-.052);
     if(v<.18) v=.012+.168*exp((v-.18)/.168);
-    if(v>.84) v=.988-.148*exp((.84-v)/.148);
-    vec2 uv=vec2(1.-abs(mod(u,2.)-1.),(v+(look==0?1.:0.))*.5);
-    return textureLod(atlas, uv, lod).rgb;
+    // Overlap the outer strips, keeping tree trunks out of the join.
+    float x=fract(u+.04);
+    float start=look==0 ? .18+.1*smoothstep(.48,.88,v) : .09;
+    float span=((look==0 ? .835 : .91)-start)/1.08;
+    vec2 uv=vec2(start+span*x,(v+(look==0?1.:0.))*.5);
+    vec3 color=textureLod(atlas,uv,lod).rgb;
+    if(x<.08) color=mix(textureLod(atlas,uv+vec2(span,0.),lod).rgb,color,smoothstep(0.,.08,x));
+    return mix(color,zenith,smoothstep(.125,.294,rd.y));
   }
 `;
 

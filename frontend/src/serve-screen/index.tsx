@@ -457,7 +457,7 @@ function ServeScreen() {
                   (portrait ? setPortrait : setView)({
                     yaw: d.yaw + (e.clientX - d.x) * 0.012 * (report.left ? 1 : -1),
                     pitch: Math.max(
-                      portrait ? -0.8 : -0.06,
+                      portrait ? -0.34 : -0.06,
                       Math.min(0.88, d.pitch + (e.clientY - d.y) * 0.008),
                     ),
                   });

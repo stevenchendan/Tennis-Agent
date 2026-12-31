@@ -50,6 +50,20 @@ for (const [w, h, mobile] of [
         : { x: w - 228, y: 18, w: 208, h: 38 };
   surface.clientWidth = w;
   surface.clientHeight = h;
+  // At the lowest drag angle, the far side of the court must still
+  // project above the near side, even when the centre follows a foot.
+  for (const time of [0, stages.at(-1).time]) {
+    for (const target of [12, 15]) {
+      scene.draw({
+        time, target, label: "", trace: false, left: false, playing: false,
+        yaw: 0, pitch: -0.06, close: true,
+      });
+      const ground = sample(time).joints[target].setY(0);
+      const nearY = scene.project(ground)[1];
+      ground.z -= 2;
+      assert(scene.project(ground)[1] < nearY, "Footwork camera below court at " + w + "×" + h);
+    }
+  }
   for (const left of [false, true]) {
     for (let i = 0; i <= 170; i++) {
       const time = i / 100;

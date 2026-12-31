@@ -207,8 +207,14 @@ async function studio(canvas: HTMLCanvasElement) {
         // Approach from the other cheek as the racket passes the face.
         const impact =
           T.MathUtils.smoothstep(time, 1.13, 1.25) * (1 - T.MathUtils.smoothstep(time, 1.28, 1.41));
+        // As the camera passes behind the head, lift its orbit above the
+        // shoulders. Keep a low angle in front without looking up the torso.
+        const yaw = portrait.yaw + 0.94 * impact;
+        const rear = 1 - T.MathUtils.smoothstep(Math.cos(yaw), -0.78, 0.84);
+        const pitch = T.MathUtils.lerp(portrait.pitch - 0.085, 0.49 + portrait.pitch * 0.34, rear);
+        const distance = Math.min(1.24, target.y - 0.16);
         camera.position
-          .setFromSphericalCoords(3, Math.PI / 2 - portrait.pitch + 0.085, portrait.yaw + 0.94 * impact)
+          .setFromSphericalCoords(distance, Math.PI / 2 - pitch, yaw)
           .applyQuaternion(rotation)
           .add(target);
         camera.up
@@ -218,7 +224,7 @@ async function studio(canvas: HTMLCanvasElement) {
           .normalize();
         camera.lookAt(target);
         camera.up.set(0, 1, 0);
-        camera.zoom = 3.34;
+        camera.zoom = distance * 1.09;
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
       }
@@ -373,7 +379,10 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     const distance = thumb
       ? (middle * 2 + 0.4) / 0.536
       : T.MathUtils.lerp(Math.max(6.65, 6.14 / camera.aspect), Math.max(8.15, 6.14 / camera.aspect), framing);
-    camera.position.setFromSphericalCoords(distance, Math.PI / 2 - pitch, yaw).add(center);
+    // In a footwork close-up the orbit centre is already near the ground.
+    // The floor is a one-sided plane. Keep the lens above it at any aspect.
+    const elevation = Math.max(pitch, Math.asin((0.16 - center.y) / distance));
+    camera.position.setFromSphericalCoords(distance, Math.PI / 2 - elevation, yaw).add(center);
     camera.lookAt(center);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();

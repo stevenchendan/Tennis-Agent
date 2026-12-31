@@ -99,6 +99,7 @@ function ServeScreen() {
   const [full, setFull] = useState(false);
   const player = useRef<HTMLElement>(null);
   const [view, setView] = useState<{ yaw: number; pitch: number }>();
+  const [portrait, setPortrait] = useState<{ yaw: number; pitch: number }>();
   const [scene, setScene] = useState<Scene>();
   const [thumbs, setThumbs] = useState<string[]>([]);
   const [pins, setPins] = useState<Marker[]>([]);
@@ -129,11 +130,21 @@ function ServeScreen() {
       play(false);
       setResume(true);
     }
+    setPortrait(undefined);
     setClose((value) => !value);
   }, [playing]);
+  function togglePortrait() {
+    if (playing) {
+      play(false);
+      setResume(true);
+    }
+    setPortrait(portrait ? undefined : { yaw: -0.43, pitch: 0.05 });
+  }
   function toggleFull() {
     if (!document.fullscreenEnabled) return;
-    const request = document.fullscreenElement ? document.exitFullscreen() : player.current!.requestFullscreen();
+    const request = document.fullscreenElement
+      ? document.exitFullscreen()
+      : player.current!.requestFullscreen();
     request.catch(() => setFull(document.fullscreenElement === player.current));
   }
   useEffect(() => {
@@ -174,13 +185,13 @@ function ServeScreen() {
         pitch,
         time,
         target: current.target,
-        label: markers ? current.label : "",
+        label: markers && !portrait ? current.label : "",
         left: report.left,
-        trace,
+        portrait,
+        trace: trace && !portrait,
         playing,
         close,
         look: report.look,
-        reflections: report.reflections,
         checks: items
           .filter((it) => it.s === current.s)
           .map((it) => ({ target: it.target, grade: report.marks[it.id] })),
@@ -196,11 +207,11 @@ function ServeScreen() {
     pitch,
     current,
     report.left,
+    portrait,
     trace,
     playing,
     close,
     report.look,
-    report.reflections,
     report.marks,
     markers,
   ]);
@@ -289,6 +300,7 @@ function ServeScreen() {
 
   function jump(index: number, i = defaultItem(index)) {
     play(false);
+    setPortrait(undefined);
     setMarkers(true);
     setResume(false);
     setTime(stages[index].time);
@@ -308,6 +320,7 @@ function ServeScreen() {
       return;
     }
     if (!resume || time === duration) setTime(0);
+    setPortrait(undefined);
     setClose(false);
     play(true);
   }
@@ -422,33 +435,31 @@ function ServeScreen() {
                     {look}
                   </button>
                 ))}
-                <button
-                  className="light"
-                  aria-pressed={report.reflections}
-                  title="地面光线追踪反射"
-                  onClick={() => update({ reflections: !report.reflections })}
-                >
-                  光追反射
-                  <i />
+                <button className="portrait" aria-pressed={!!portrait} onClick={togglePortrait}>
+                  <Icon name="user" />
+                  人物特写
                 </button>
               </div>
             )}
             <div
-              className="viewport"
+              className={portrait ? "viewport portraitView" : "viewport"}
               onDoubleClick={(e) => {
                 if (!(e.target as Element).closest("button")) toggleClose();
               }}
               onPointerDown={(e) => {
                 if ((e.target as Element).closest("button")) return;
                 e.currentTarget.setPointerCapture(e.pointerId);
-                drag.current = { x: e.clientX, y: e.clientY, yaw, pitch };
+                drag.current = { x: e.clientX, y: e.clientY, ...(portrait ?? { yaw, pitch }) };
               }}
               onPointerMove={(e) => {
                 const d = drag.current;
                 if (d)
-                  setView({
+                  (portrait ? setPortrait : setView)({
                     yaw: d.yaw + (e.clientX - d.x) * 0.012 * (report.left ? 1 : -1),
-                    pitch: Math.max(-0.06, Math.min(0.88, d.pitch + (e.clientY - d.y) * 0.008)),
+                    pitch: Math.max(
+                      portrait ? -0.8 : -0.06,
+                      Math.min(0.88, d.pitch + (e.clientY - d.y) * 0.008),
+                    ),
                   });
               }}
               onLostPointerCapture={() => (drag.current = null)}
@@ -457,67 +468,86 @@ function ServeScreen() {
               <canvas
                 ref={overlay}
                 role="img"
-                aria-label={stage.name + "动作示范 · " + current.label + (chosen ? " · " + chosen : "")}
+                aria-label={
+                  stage.name +
+                  (portrait ? " · 人物特写" : "动作示范 · " + current.label + (chosen ? " · " + chosen : ""))
+                }
               />
-              {pins.map(({ index, x, y, color }) => {
-                const entry = list[index];
-                if (!entry) return null;
-                const level = report.marks[entry.id];
-                return (
-                  <button
-                    className="pin"
-                    key={entry.id}
-                    onClick={() => jump(entry.s, index)}
-                    aria-label={"定位" + entry.label}
-                    title={entry.label + (level ? " · " + level : "")}
-                    style={{ left: x, top: y, "--tint": color } as CSSProperties}
-                  >
-                    <b className={level ? "marked" : ""}>{index + 1}</b>
-                  </button>
-                );
-              })}
-              {!scene && <div className="loading">载入发球动作…</div>}
-              <div className="viewHead">
-                <button
-                  className="showMarks"
-                  title="显示或隐藏评分点"
-                  aria-pressed={markers}
-                  onClick={() => setMarkers(!markers)}
-                >
-                  <Icon name="target" />
-                  <span>{scene?.fallback ? "骨架示意" : "评分点"}</span>
-                </button>
-                <div className="switch">
-                  <button aria-pressed={!view} onClick={() => setView(undefined)}>
-                    推荐
-                  </button>
-                  {Object.entries(cameras).map(([label, yaw]) => (
+              {!portrait &&
+                pins.map(({ index, x, y, color }) => {
+                  const entry = list[index];
+                  if (!entry) return null;
+                  const level = report.marks[entry.id];
+                  return (
                     <button
-                      key={label}
-                      aria-pressed={view?.yaw === yaw}
-                      onClick={() => setView({ yaw, pitch: 0.115 })}
+                      className="pin"
+                      key={entry.id}
+                      onClick={() => jump(entry.s, index)}
+                      aria-label={"定位" + entry.label}
+                      title={entry.label + (level ? " · " + level : "")}
+                      style={{ left: x, top: y, "--tint": color } as CSSProperties}
                     >
-                      {label}
+                      <b className={level ? "marked" : ""}>{index + 1}</b>
                     </button>
-                  ))}
+                  );
+                })}
+              {!scene && <div className="loading">载入发球动作…</div>}
+              {portrait ? (
+                <div className="viewFoot">
+                  <span>
+                    <Icon name="orbit" />
+                    拖动旋转
+                  </span>
+                  <button onClick={togglePortrait}>
+                    <Icon name="back" />
+                    返回动作
+                  </button>
                 </div>
-              </div>
-              <div className="viewFoot">
-                <span>
-                  <Icon name="orbit" />
-                  {pins.length ? "点编号 · 拖动旋转" : "拖动旋转"}
-                </span>
-                <span>
-                  <button aria-pressed={close} title="双击画面或按 C 切换近景" onClick={toggleClose}>
-                    <Icon name="zoom" />
-                    近景
-                  </button>
-                  <button aria-pressed={trace} onClick={() => setTrace(!trace)}>
-                    <Icon name="trail" />
-                    轨迹
-                  </button>
-                </span>
-              </div>
+              ) : (
+                <>
+                  <div className="viewHead">
+                    <button
+                      className="showMarks"
+                      title="显示或隐藏评分点"
+                      aria-pressed={markers}
+                      onClick={() => setMarkers(!markers)}
+                    >
+                      <Icon name="target" />
+                      <span>{scene?.fallback ? "骨架示意" : "评分点"}</span>
+                    </button>
+                    <div className="switch">
+                      <button aria-pressed={!view} onClick={() => setView(undefined)}>
+                        推荐
+                      </button>
+                      {Object.entries(cameras).map(([label, yaw]) => (
+                        <button
+                          key={label}
+                          aria-pressed={view?.yaw === yaw}
+                          onClick={() => setView({ yaw, pitch: 0.115 })}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="viewFoot">
+                    <span>
+                      <Icon name="orbit" />
+                      {pins.length ? "点编号 · 拖动旋转" : "拖动旋转"}
+                    </span>
+                    <span>
+                      <button aria-pressed={close} title="双击画面或按 C 切换近景" onClick={toggleClose}>
+                        <Icon name="zoom" />
+                        近景
+                      </button>
+                      <button aria-pressed={trace} onClick={() => setTrace(!trace)}>
+                        <Icon name="trail" />
+                        轨迹
+                      </button>
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
             <div className="direct" style={{ "--tint": tint } as CSSProperties}>
               <button
@@ -839,12 +869,12 @@ function ServeScreen() {
           <details>
             <summary>动作数据与授权</summary>
             <p>
-              球员模型 MakeHuman / Quaternius · CC0。身体动作改编自 J. D. Pulgarin-Giraldo, A. M. Alvarez-Meza, L.
-              G. Melo-Betancourt, S. Ramos-Bermudez, G. Castellanos-Dominguez 的{" "}
+              球员模型 MakeHuman / Quaternius · CC0。身体动作改编自 J. D. Pulgarin-Giraldo, A. M. Alvarez-Meza,
+              L. G. Melo-Betancourt, S. Ramos-Bermudez, G. Castellanos-Dominguez 的{" "}
               <a href="https://github.com/jdpulgarin/Tennis-MoCap">Tennis-MoCap</a>，jarua
               发球片段经裁剪、重定向及镜像，沿用{" "}
-              <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>。球拍旋转改编自 Durlind,
-              Martinez-Hernandez &amp; Assaf (2025) 的{" "}
+              <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>。球拍旋转改编自
+              Durlind, Martinez-Hernandez &amp; Assaf (2025) 的{" "}
               <a href="https://researchdata.bath.ac.uk/1454/">University of Bath 发球数据</a> 4D_4，
               <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。
               <a href="https://github.com/stevenchendan/Tennis-Agent/blob/main/frontend/public/models/tennis/mocap/ATTRIBUTION.md">

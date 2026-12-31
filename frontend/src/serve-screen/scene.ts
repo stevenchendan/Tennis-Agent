@@ -10,7 +10,7 @@ import { flight } from "./flight";
 import { environment } from "./light";
 import { ink } from "./ink";
 
-declare const ATHLETE_GLB: string, RACKET_GLB: string;
+declare const ATHLETE_GLB: string, RACKET_GLB: string, FACE_MAP: string;
 export const duration = stages[7].time;
 export const contact = serve.contact;
 export const recommended = [1.28, 1.65, 1.48, 0.75, 1.95, 2.76, 3.36, 2.05];
@@ -25,8 +25,8 @@ export type View = {
   trace: boolean;
   playing: boolean;
   close?: boolean;
+  portrait?: { yaw: number; pitch: number };
   look?: number;
-  reflections?: boolean;
   checks?: { target: Target; grade?: Grade }[];
   selected?: number;
 };
@@ -101,9 +101,15 @@ async function loadModel(data: string) {
 async function studio(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", { alpha: true, antialias: true, powerPreference: "high-performance" });
   if (!gl) return;
-  const [body, racket] = await Promise.all([loadModel(ATHLETE_GLB), loadModel(RACKET_GLB)]);
+  const [body, racket, texture] = await Promise.all([
+    loadModel(ATHLETE_GLB),
+    loadModel(RACKET_GLB),
+    new T.TextureLoader().loadAsync(FACE_MAP),
+  ]);
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.anisotropy = 4;
   const rig = createAthlete(body, racket, "#ecf6ff");
-  const trackToss = fitPlayer(rig);
+  const { face, trackToss } = fitPlayer(rig, texture);
   rig.racket.traverse((part) => {
     if (part instanceof T.Mesh && ["Graphite frame", "Bumper guard"].includes(part.material.name)) {
       part.material.color.set("#c5f76b");
@@ -115,7 +121,7 @@ async function studio(canvas: HTMLCanvasElement) {
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
-  const { panorama, gloss, update, capture } = await environment();
+  const { panorama, look: skyLook } = await environment();
   const { shadow, backdrop, invalidate } = court(panorama);
   const colorPlayer = ink(rig.group, rig.racket);
   const skeletons = new Set<T.Skeleton>();
@@ -136,7 +142,6 @@ async function studio(canvas: HTMLCanvasElement) {
   rim.position.set(-3, 2, 3);
   scene.add(
     shadow,
-    gloss,
     paths.group,
     rig.group,
     key,
@@ -159,12 +164,11 @@ async function studio(canvas: HTMLCanvasElement) {
       ball: T.Vector3,
       trace: boolean,
       wide: boolean,
-      pose: ReturnType<typeof sample>,
       look: number,
-      reflections: boolean,
+      portrait?: View["portrait"],
     ) {
-      update(look, pose.joints, pose.tip, ball);
       if (style !== look) {
+        skyLook.value = look;
         colorPlayer(look);
         if (look === 1) key.position.set(-0.48, 4.6, 4.1);
         else key.position.set(3.5, 5, -2.7);
@@ -196,15 +200,31 @@ async function studio(canvas: HTMLCanvasElement) {
         skeletons.forEach((skeleton) => skeleton.update());
         posedAt = time;
       }
-      if (!thumb && reflections) {
-        scene.background = null;
-        gloss.visible = shadow.visible = false;
-        paths.update(time, ball, false, wide);
-        capture(renderer, scene, camera, w, h);
+      if (portrait) {
+        // Orbit the posed head in local space without changing the capture.
+        const rotation = face.getWorldQuaternion(new T.Quaternion());
+        const target = face.localToWorld(new T.Vector3(0, -0.046, 0));
+        // Approach from the other cheek as the racket passes the face.
+        const impact =
+          T.MathUtils.smoothstep(time, 1.13, 1.25) * (1 - T.MathUtils.smoothstep(time, 1.28, 1.41));
+        camera.position
+          .setFromSphericalCoords(3, Math.PI / 2 - portrait.pitch + 0.085, portrait.yaw + 0.94 * impact)
+          .applyQuaternion(rotation)
+          .add(target);
+        camera.up
+          .set(0, 1, 0)
+          .applyQuaternion(rotation)
+          .lerp(new T.Vector3(0, 1, 0), 0.32)
+          .normalize();
+        camera.lookAt(target);
+        camera.up.set(0, 1, 0);
+        camera.zoom = 3.34;
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld();
       }
-      gloss.visible = !thumb && reflections;
       shadow.visible = !thumb;
-      scene.background = thumb ? null : backdrop(renderer, camera, w, h, look);
+      const blur = portrait ? 14 : 1;
+      scene.background = thumb ? null : backdrop(renderer, camera, w / blur, h / blur, look);
       paths.update(time, ball, trace && !thumb, wide);
       renderer.render(scene, camera);
     },
@@ -259,13 +279,20 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     ctx.ellipse(x, y, unit * 0.18, unit * 0.118, Math.atan2(ty - y, tx - x), 0, 2 * Math.PI);
     ctx.stroke();
   }
-  function pin(point: T.Vector3, label: string, pose: ReturnType<typeof sample>, ball: T.Vector3, color: string) {
+  function pin(
+    point: T.Vector3,
+    label: string,
+    pose: ReturnType<typeof sample>,
+    ball: T.Vector3,
+    color: string,
+  ) {
     const [x, y] = xy(point);
     if (x < 0 || y < 0 || x > width || y > height) return;
     ctx.font = "bold 13px 'Microsoft YaHei',sans-serif";
     const box = ctx.measureText(label).width + 24;
     const side = (x < width * 0.46 && x > box + 54) || x + box + 54 > width ? -1 : 1;
-    const end = side === 1 ? Math.min(width - box - 12, x + width * 0.17) : Math.max(box + 12, x - width * 0.17);
+    const end =
+      side === 1 ? Math.min(width - box - 12, x + width * 0.17) : Math.max(box + 12, x - width * 0.17);
     const left = end - (side === 1 ? 0 : box);
     const head = pose.joints[3].clone().lerp(pose.joints[2], -0.85);
     const [hx, hy] = xy(head);
@@ -354,19 +381,7 @@ export async function createScene(canvas: HTMLCanvasElement, overlay: HTMLCanvas
     mirror = left;
     if (webgl) {
       canvas.style.transform = left ? "scaleX(-1)" : "";
-      webgl.render(
-        camera,
-        time,
-        w,
-        h,
-        thumb,
-        ball,
-        trace,
-        framing > 0.5,
-        pose,
-        view.look ?? 0,
-        view.reflections ?? true,
-      );
+      webgl.render(camera, time, w, h, thumb, ball, trace, framing > 0.5, view.look ?? 0, view.portrait);
     } else fallback(pose);
     if (!webgl && trace && !thumb) {
       ctx.lineCap = "round";

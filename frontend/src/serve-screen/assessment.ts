@@ -111,7 +111,6 @@ export const items = stages.flatMap((stage, s) =>
 
 export type Report = {
   look: number;
-  reflections: boolean;
   name: string;
   date: string;
   left: boolean;
@@ -122,7 +121,6 @@ export function blank(): Report {
   const now = new Date();
   return {
     look: 0,
-    reflections: true,
     name: "",
     date: new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10),
     left: false,
@@ -158,7 +156,6 @@ export function parseReport(raw: string): Report {
     note: data.note.slice(0, 180),
     marks,
     look,
-    reflections: data.reflections !== false,
   };
 }
 

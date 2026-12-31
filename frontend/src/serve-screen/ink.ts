@@ -6,6 +6,7 @@ const paint = `
   uniform vec3 trim;
   uniform int cloth;
   varying vec3 rest;
+  varying float pigment;
 `;
 
 // The jersey bands use undeformed coordinates so the design stays attached
@@ -14,14 +15,22 @@ const shade = `
   vec3 base=diffuseColor.rgb;
   vec3 p=rest;
   if(cloth==1){
-    float seam=length(vec2(p.x,(p.y-1.462)*1.3));
     float side=abs(p.x);
-    bool sleeve=side>.326 && side<.35 && p.y>1.25;
-    if(sleeve || seam<.122) base=trim;
-    if(styleId==0 && p.y>1.16 && p.y<1.18 && side<.23) base=trim;
+    float seam=length(vec2(p.x,p.z*1.07));
+    if(p.y>1.365 && seam<.103) base=trim;
+    if(p.y>1.39 && seam<.070) base=trim*.63;
+    if(p.y>1.35 && seam>.108 && seam<.114) base=trim;
+    if(p.y>1.25 && ((side>.327 && side<.342)||(side>.314 && side<.318))) base=trim;
+    if(styleId==0 && p.y>1.08 && p.y<1.36 && side>.127 && side<.22){
+      float band=p.y+abs(p.z-.04)*.64;
+      if(band<1.292) base=mix(base,trim,.12);
+    }
     if(styleId==1 && (abs(p.y-.48*p.x-1.235)<.041 || abs(p.y-.48*p.x-1.17)<.007)) base=trim;
-    if(styleId==2 && p.y>.96 && p.y<1.38 && side>.105 && side<.22) base=vec3(.016,.02,.049);
-    if(side<.14 && p.z>.034 && abs(p.x-.084)<.025 && abs(p.y-1.298-.35*(p.x-.084))<.007)base=trim;
+    if(styleId==2 && p.y>.96 && p.y<1.38 && p.z>.025 && side>.105 && side<.22) base=vec3(.016,.02,.049);
+    vec2 badge=vec2(p.x-.085,p.y-1.288);
+    if(p.z>.07 && length(badge)<.019 && abs(badge.y-.5*badge.x)>.002) base=trim;
+    if(abs(p.x)<.004 && p.z>.084 && p.y>1.307 && p.y<1.412) base=trim;
+    if(abs(p.x)<.007 && p.z>.105 && p.y>1.365 && p.y<1.388) base=vec3(.75,.69,.51);
   }
   if(cloth==2 && (abs(p.x)>.161 || (p.y>.636 && p.y<.645))) base=trim;
   vec3 n=normalize(normal);
@@ -47,6 +56,31 @@ const shade = `
     col+=vec3(.0,.67,1.)*smoothstep(.45,.58,rim)*step(.05,n.x);
     col=mix(vec3(.006,.007,.024),col,smoothstep(.10,.19,facing));
   }
+  if(cloth==3 || cloth==5 || cloth==6){
+    if(cloth==3) base=mix(vec3(.94,.562,.406),base,pigment);
+    float t=.8*smoothstep(-.43,.87,light)+.2*smoothstep(-.2,.25,light);
+    vec3 dark=vec3(.75,.58,.59), bright=vec3(1.04,1.006,.97);
+    if(styleId==1){dark=vec3(.75,.55,.69);bright=vec3(1.12,.88,.76);}
+    if(styleId==2){t=.52*smoothstep(-.09,.02,light)+.48*smoothstep(.3,.5,light);dark=vec3(.61,.49,.64);}
+    col=base*mix(dark,bright,t);
+    if(cloth==3){
+      float chin = 1.-smoothstep(1.463,1.511,p.y+0.39*(p.z-.107));
+      col*=mix(vec3(1.),vec3(.72,.54,.5),chin);
+    }
+    if(cloth==5){
+      float shade=smoothstep(1.426,1.51,p.y);
+      col*=mix(vec3(.98,.94,.92),vec3(.64,.44,.42),shade);
+      col*=.85+.15*smoothstep(.007,.029,abs(p.x)-.36*(p.y-1.46));
+    }
+    col+=rim*(styleId==2?vec3(.09,.41,.86):vec3(.55,.29,.14))*smoothstep(.0,.75,light);
+    col*=mix(.37,1.,smoothstep(.015,.19,facing));
+  }
+  if(cloth==4){
+    float value=max(.1,pigment);
+    col=base*(.16+value*(.41+.88*smoothstep(-.3,.94,light)));
+    col+=vec3(.073,.069,.089)*max(0.,value-.76)*(.25+.75*smoothstep(-.4,.75,light));
+    col+=rim*(styleId==1?vec3(.86,.34,.13):styleId==2?vec3(.026,.45,.93):vec3(.26,.19,.16))*smoothstep(.03,.83,light);
+  }
   outgoingLight=col;
   #include <opaque_fragment>
 `;
@@ -62,8 +96,9 @@ export function ink(root: T.Group, racket: T.Group) {
     if (racket.children.includes(mesh)) return;
     const source = mesh.material;
     const name = source.name;
-    const cloth = name === "Jersey" ? 1 : name === "Shorts" ? 2 : 0;
-    const pigment = cloth === 1 ? "shirt" : cloth === 2 ? "shorts" : name === "Skin" ? "skin" : mesh.userData.dye;
+    const cloth = ["", "Jersey", "Shorts", "Face", "Locks", "Neck", "Skin"].indexOf(name);
+    const pigment =
+      cloth === 1 ? "shirt" : cloth === 2 ? "shorts" : name === "Skin" ? "skin" : mesh.userData.dye;
     const material = new T.MeshToonMaterial({ name, color: source.color, map: source.map, side: source.side });
     mesh.material = material;
     if (pigment) palette.push([material, pigment]);
@@ -71,10 +106,10 @@ export function ink(root: T.Group, racket: T.Group) {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, { styleId, trim, cloth: { value: cloth }, before: { value: bind } });
       shader.vertexShader =
-        "uniform mat4 before; varying vec3 rest;\n" +
+        "uniform mat4 before; varying vec3 rest; attribute float accent; varying float pigment;\n" +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
-          "#include <begin_vertex>\nrest=(before*vec4(position,1.)).xyz;",
+          "#include <begin_vertex>\nrest=(before*vec4(position,1.)).xyz; pigment=accent;",
         );
       shader.fragmentShader = paint + shader.fragmentShader.replace("#include <opaque_fragment>", shade);
     };
@@ -89,7 +124,7 @@ export function ink(root: T.Group, racket: T.Group) {
           `
         #include <project_vertex>
         vec3 vn=normalize(normalMatrix*objectNormal);
-        gl_Position.xy+=vn.xy*(styleId==2?.012:styleId==1?.005:.0075)*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+        gl_Position.xy+=vn.xy*(styleId==2?.008:styleId==1?.0035:.004)*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
       `,
         );
     };

@@ -15,6 +15,7 @@ assert.deepEqual(
 assert.equal(new Set(items.map((it) => it.id)).size, 31);
 stages.forEach(({ time }, i) => assert.equal(stageAt(time), i));
 const report = blank();
+assert.deepEqual(parseReport(JSON.stringify({ ...report, reflections: true })), report);
 report.marks = { 1.1: "良好", 3.2: "优秀", 7.2: "需关注" };
 assert.deepEqual(
   summary(report).groups.map((list) => list.length),
@@ -92,10 +93,7 @@ try {
   await button("评分点").click();
   await page.locator(".pin").first().waitFor({ state: "detached" });
   assert.equal(await page.locator(".pin").count(), 0);
-  const on = await screen.screenshot();
-  await button("光追反射").click();
-  assert(!on.equals(await screen.screenshot()));
-  await button("光追反射").click();
+  assert.equal(await button("光追反射").count(), 0);
   await button("评分点").click();
   await page.locator(".pin").first().waitFor();
   if (gpu) {
@@ -111,18 +109,44 @@ try {
     console.log(capabilities);
     assert(!/SwiftShader|llvmpipe|basic render driver/i.test(capabilities.renderer), "Software renderer");
   }
-  const labelLayer = () =>
-    page
-      .locator(".viewport canvas")
-      .last()
-      .evaluate((canvas) => canvas.toDataURL());
+  const labelLayer = () => page.locator(".viewport canvas").last().evaluate((canvas) => canvas.toDataURL());
+  const checkPortrait = async () => {
+    const position = () => page.getByLabel("发球时间").inputValue();
+    const before = await position();
+    await page.mouse.move(0, 0);
+    const labels = await labelLayer();
+    const wide = await screen.screenshot();
+    await button("人物特写").click();
+    await button("返回动作").waitFor();
+    assert.equal(await button("人物特写").getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".pin").count(), 0);
+    const close = await screen.screenshot();
+    assert(!close.equals(wide));
+    const box = await screen.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 64, box.y + box.height / 2 + 12);
+    await page.mouse.up();
+    assert(!close.equals(await screen.screenshot()), "Portrait must orbit");
+    await button("返回动作").click();
+    assert.equal(await position(), before);
+    assert.equal(await button("人物特写").getAttribute("aria-pressed"), "false");
+    await page.mouse.move(0, 0);
+    await page.locator(".pin").first().waitFor();
+    assert.equal(await button("推荐").getAttribute("aria-pressed"), "true");
+    assert(labels === (await labelLayer()), "Restore the projected action landmarks");
+  };
+  await checkPortrait();
   const frame = await screen.boundingBox();
   const clip = { x: frame.x, y: frame.y + 80, width: frame.width, height: frame.height - 160 };
   const withTrace = await page.screenshot({ clip });
   const annotation = await labelLayer();
   await button("轨迹").click();
   assert(annotation === (await labelLayer()), "Disabling 3D trails should leave 2D labels unchanged");
-  assert(!withTrace.equals(await page.screenshot({ clip })), "GPU-rendered trails should change the action frame");
+  assert(
+    !withTrace.equals(await page.screenshot({ clip })),
+    "GPU-rendered trails should change the action frame",
+  );
   await button("轨迹").click();
   await page.keyboard.press("c");
   assert.equal(await button("近景").getAttribute("aria-pressed"), "true");
@@ -142,6 +166,7 @@ try {
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (width === 390) await snap("mobile");
     if (width === 320) {
+      await checkPortrait();
       for (const i of [4, 5]) {
         await page.locator(".tile").nth(i).click();
         const top = await page.locator("canvas").first().boundingBox();
@@ -177,7 +202,9 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   const marks = button("双脚站位 · 需关注");
   await page.locator(".tile").first().click();
+  await button("人物特写").click();
   await marks.click();
+  assert.equal(await button("人物特写").getAttribute("aria-pressed"), "false");
   await marks.click();
   assert.equal(await marks.getAttribute("aria-pressed"), "false");
   await marks.click();
@@ -206,6 +233,8 @@ try {
   await button("查看报告").click();
   await page.locator(".poster").waitFor();
   await open(path.join(cache, "student.html"));
+  await checkPortrait();
+  assert.equal(await button("光追反射").count(), 0);
   assert.equal(await button("暮空动画").getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator(".direct [role=group]").count(), 0);
   assert.equal(await page.locator(".note").innerText(), report.note);

@@ -210,6 +210,7 @@ export function court(panorama: T.Object3D) {
   let style = -1;
   function backdrop(renderer: T.WebGLRenderer, camera: T.Camera, w: number, h: number, look: number) {
     if (look !== style) {
+      panorama.visible = look !== 2;
       walls.forEach((m) => (m.visible = look === 2));
       rails.forEach((m) => (m.visible = look !== 2));
       floor.map = floors[look];

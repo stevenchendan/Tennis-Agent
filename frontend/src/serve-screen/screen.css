@@ -40,20 +40,16 @@ h1{font-size:19px;border-left:1px solid #3b414b;padding-left:23px;margin-left:23
 .looks{display:flex;align-items:center;padding:10px 14px;gap:5px;font-size:13px}
 .looks button{padding:7px 12px;border:1px solid transparent;color:#c4ccda}
 .looks button[aria-pressed=true]{background:#2a3644;border-color:#536579;color:white;font-weight:650}
+.looks .portrait{margin-left:auto}
 .looks i{display:block;width:17px;height:17px;border-radius:50%;background:linear-gradient(160deg,#ecf4ed 10%,#6cc9ef 42%,#238477 55%,#18505c)}
 .looks button:nth-child(2) i{background:linear-gradient(163deg,#444082,#f08492 40%,#ffce83 60%,#52375c 70%)}
 .looks button:nth-child(3) i{background:linear-gradient(165deg,#233563,#38dbef 43%,#182343 55%,#fd6d50 83%)}
-.looks button.light{margin-left:auto;background:none;border:none;font-size:12px}
-.looks .light i{width:26px;height:15px;background:#445263;position:relative;border-radius:20px}
-.looks .light i:after{content:"";width:11px;height:11px;position:absolute;left:2px;top:2px;border-radius:50%;background:#151c26}
-.looks .light[aria-pressed=true] i{background:var(--lime)}
-.looks .light[aria-pressed=true] i:after{left:13px}
 @container (max-width:570px){
   .looks{font-size:11px;gap:2px;padding:7px}
-  .looks button,.looks button.light{padding:6px 4px;font-size:11px;gap:3px}
+  .looks button{padding:6px 4px;font-size:11px;gap:3px}
   .looks i{height:12px;width:12px}
 }
-@container (max-width:336px){.looks button:not(.light) i{display:none}}
+@container (max-width:360px){.looks button i,.looks .portrait svg{display:none}}
 .player:fullscreen{display:flex;flex-direction:column;justify-content:center;background:#091523;border:0;border-radius:0}
 .player:fullscreen .viewport{flex:1;max-height:106vw}
 .player:fullscreen .controls{padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box}
@@ -217,7 +213,7 @@ dialog p{margin-bottom:16px}
 }
 /* Keep the camera switch clear of the toss and racket on phones and split screens. */
 @container (max-width:585px){
-  .viewport{margin-top:50px}
+  .viewport:not(.portraitView){margin-top:50px}
   .viewHead{top:-43px;left:11px;right:11px}
   .switch button{min-height:29px}
 }

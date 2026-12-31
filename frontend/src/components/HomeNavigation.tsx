@@ -10,6 +10,7 @@ const groups = [
     ["/drills", "动态训练库", "Drill library"],
     ["/video-study", "视频学习", "Video study"],
     ["/movement-lab", "动作实验室", "Movement lab"],
+    ["/serve-screen.html", "3D 发球评估", "Serve assessment"],
     ["/board", "战术板", "Tactics board"],
   ] },
   { title: "比赛与分析 / MATCH", links: [
@@ -40,7 +41,10 @@ export default function HomeNavigation() {
       <Link href="/" aria-current="page" className="home-nav-overview" onClick={() => setOpen(false)}><span>首页概览</span><span aria-hidden="true">↗</span></Link>
       {groups.map(group => <div className="home-nav-group" key={group.title}>
         <p>{group.title}</p>
-        {group.links.map(([href, label, subtitle]) => <Link href={href} key={href} onClick={() => setOpen(false)} className="home-nav-link"><span>{label}<small>{subtitle}</small></span><span aria-hidden="true">↗</span></Link>)}
+        {group.links.map(([href, label, subtitle]) => {
+          const Tag = href.endsWith(".html") ? "a" : Link;
+          return <Tag href={href} key={href} onClick={() => setOpen(false)} className="home-nav-link"><span>{label}<small>{subtitle}</small></span><span aria-hidden="true">↗</span></Tag>;
+        })}
       </div>)}
       <p className="home-nav-footer">看懂战术 · 练好每一分</p>
     </nav>

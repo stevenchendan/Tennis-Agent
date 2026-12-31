@@ -9,6 +9,8 @@ import type { DrillStrokeKind } from "./index";
 export type AthletePose = {
   x: number; z: number; yaw: number; vx: number; vz: number; distance: number;
   stroke: DrillStrokeKind; relativeTime: number; split: number;
+  /** Isolated inspection keeps the recorded first and last poses instead of blending to ready. */
+  clipOnly?: boolean;
 };
 
 function makeRacket(equipment: T.Group) {
@@ -120,7 +122,9 @@ export function createAthlete(source: T.Group, equipment: T.Group, color: string
   }
 
   function pose(input: AthletePose) {
-    const {weight, alpha, socket, a: first, b: last} = recordedSample(input.stroke, input.relativeTime);
+    const sample = recordedSample(input.stroke, input.relativeTime);
+    const {alpha, socket, a: first, b: last} = sample;
+    const weight = input.clipOnly ? 1 : sample.weight;
     const idle = 1-weight;
     group.position.set(input.x, 0, input.z);
     group.rotation.y = input.yaw;
